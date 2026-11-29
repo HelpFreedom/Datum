@@ -12,10 +12,26 @@
 # Ошибку, которую из dmenu не увидеть, показывает уведомление.
 set -euo pipefail
 
-self=$(readlink -f "${BASH_SOURCE[0]}")
+# Путь к себе, разрешённый БЕЗ GNU-утилит: `readlink -f` есть не везде
+# (на macOS — BSD readlink без -f), а запуск идёт и из dmenu, и из терминала.
+abspath() {
+  local p="$1" l
+  [[ "$p" = /* ]] || p="$PWD/$p"
+  while [[ -L "$p" ]]; do
+    l=$(readlink "$p")
+    [[ "$l" = /* ]] || l="$(dirname "$p")/$l"
+    p="$l"
+  done
+  (cd "$(dirname "$p")" && printf "%s/%s\n" "$(pwd -P)" "$(basename "$p")")
+}
+self=$(abspath "${BASH_SOURCE[0]}")
 root=$(cd "$(dirname "$self")/.." && pwd)
 python="$root/.venv/bin/python"
-electron="$root/node_modules/electron/dist/electron"
+# Бинарник Electron: в Linux он лежит файлом, в macOS — пакетом .app.
+case $(uname -s) in
+  Darwin) electron="$root/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron" ;;
+  *) electron="$root/node_modules/electron/dist/electron" ;;
+esac
 main="$root/apps/shell/dist/main/main.js"
 state="${XDG_STATE_HOME:-$HOME/.local/state}/datum"
 
@@ -30,7 +46,7 @@ fail() {
 # Архив проекта — окно: распакует его оболочка той же операцией `unpack`.
 archive=""
 if [[ $# -gt 0 && -f "$1" && "${1,,}" == *.datum ]]; then
-  archive=$(readlink -f "$1")
+  archive=$(abspath "$1")
 fi
 
 # Первый аргумент — не каталог и не архив: это команда CLI (check, init, --help…).
@@ -43,7 +59,7 @@ project=()
 if [[ -n "$archive" ]]; then
   project=("$archive")
 elif [[ $# -gt 0 ]]; then
-  dir=$(readlink -f "$1")
+  dir=$(abspath "$1")
   [[ -f "$dir/datum.toml" ]] || fail "$dir — не проект Datum: нет datum.toml. Новый проект: datum init $dir"
   project=("$dir")
 fi
@@ -58,13 +74,22 @@ log="$state/window.log"
 # следующий запуск, и ещё один (идея из cadcraft). Окно, уже работающее,
 # пишет в переименованный файл — его вывод не теряется.
 LOG_MAX=$((4 * 1024 * 1024))
-if [[ -f "$log" ]] && (( $(stat -c %s "$log") > LOG_MAX )); then
+# Размер файла: `stat -c %s` — GNU, `stat -f %z` — BSD (macOS).
+log_size() {
+  if stat -c %s "$1" >/dev/null 2>&1; then stat -c %s "$1"; else stat -f %z "$1"; fi
+}
+if [[ -f "$log" ]] && (( $(log_size "$log") > LOG_MAX )); then
   [[ -f "$state/window.1.log" ]] && mv -f "$state/window.1.log" "$state/window.2.log"
   mv -f "$log" "$state/window.1.log"
 fi
 { echo; echo "=== $(date '+%F %T') datum ${project[*]:-}"; } >>"$log"
 cd "$root"
-setsid -f "$electron" "$main" "${project[@]}" >>"$log" 2>&1 </dev/null
+# Отрыв от терминала: setsid есть в Linux и нет в macOS — там хватает nohup.
+if command -v setsid >/dev/null 2>&1; then
+  setsid -f "$electron" "$main" "${project[@]}" >>"$log" 2>&1 </dev/null
+else
+  nohup "$electron" "$main" "${project[@]}" >>"$log" 2>&1 </dev/null &
+fi
 if [[ -t 1 ]]; then
   echo "Datum открывается${project:+: ${project[0]}}. Журнал окна: $log"
 fi
