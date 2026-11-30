@@ -204,3 +204,29 @@ return ящик.solid()                            # по центру, низ �
 пересчитывайте. Кармана шире внутренности или глубже дна генератор не
 построит — `GridfinityError` называет, чего не хватает; это ответ, а не
 препятствие. Пример — `examples/gridfinity`.
+
+## Корпус под плату
+
+Коробку под электронику не рисуют вручную — `datum.std.enclosure` строит
+основание со стойками и проёмами, крышку на винтах и саму плату (деталь
+`printed=False`) и проверяет зазор КАЖДОГО компонента:
+
+```python
+from datum.std.enclosure import Board, Component, Enclosure, usb_c
+
+плата = Board.from_kicad("board/плата.kicad_pcb", heights={"J1": P.H_J1, "U1": P.H_U1},
+                         ports=[usb_c("-X", pos=25, overhang=0.6, component="J1")])
+# или Board.rect(70, 50, hole_d=3.2, hole_inset=3.5, components=[Component(...)])
+корпус = Enclosure(плата, gap=P.GAP, standoff=P.STANDOFF, top_clear=P.TOP_CLEAR,
+                   lid_screws="below", lid_screw="M2.5").vents("lid")
+return корпус.base()       # print_up="+Z"; корпус.lid() — print_up="-Z"; board_solid() — printed=False
+```
+
+ВЫСОТ КОМПОНЕНТОВ В KiCad НЕТ — их не угадывают: каждая высота — параметр
+с происхождением (паспорт, замер; догадка — `assumed` с диапазоном), без неё
+`from_kicad` отказывает списком обозначений. В `checks/custom.py` хватает
+одной строки: `return case(P).checks(P)` — зазоры «J1 ↔ крышка: 0.8 мм»,
+дотянется ли вилка до гнезда, стенки стоек, съём крышки вверх. Отказ
+`EnclosureError` называет минимум («нужен gap ≥ 4.5 мм») — это ответ, не
+препятствие. Длины винтов — `screw_lengths()`, сводка — `summary()`. Пример —
+`examples/enclosure`.

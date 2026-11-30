@@ -543,6 +543,32 @@ search)`; сечения `section_xy/xz/yz` (вложенные контуры �
 внутренность и тонких перегородках. Скосы — `hull` двух тонких плит
 (точные 45°, а не лесенка).
 
+### 5.8 Корпус под плату — `std/enclosure.py`, `std/_kicad.py`
+
+`Board(outline, thickness, holes, components, ports)` — плата в своих
+координатах (угол габарита в 0, Y вверх); `Board.rect(...)` или
+`Board.from_kicad(path, heights=..., default_height=...)`: свой разборщик
+S-выражений (KiCad 6–9), контур Edge.Cuts через `polygonize` (линии, дуги по
+трём точкам, круги, многоугольники, `fp_*` на Edge.Cuts), компоненты по CrtYd
+с поворотом посадочного места (нет CrtYd — по площадкам, `source="pads"`),
+`MountingHole*` → отверстия, путь к 3D-модели сохраняется. ВЫСОТ В KiCad НЕТ:
+без `heights`/`default_height` — отказ со списком обозначений.
+`Enclosure(board, wall, floor, lid, gap, standoff, top_clear, board_fix,
+board_screw, lid_screws="below"|"above"|None, lid_screw, fit, boss_wall)`:
+`base()` (стакан, стойки со вставками/пилотами, угловые колонны, проёмы
+портов, прорези), `lid()` (плита, губка с зазором `fit`, бобышки под вставки —
+у `below` они занимают угол целиком, — или сквозные отверстия), `board_solid()`
+для детали `printed=False`, `vents(...)`, `screw_lengths()`, `summary()`.
+Порт (`Port`, пресет `usb_c`) режется под корпус вилки, если тот помещается
+между дном и швом крышки, иначе под гнездо — и это видно в `summary()`.
+Крепёж — каталог с происхождением (Ruthex/CNC Kitchen, ISO 273, ISO 4762),
+`fastener(size, kind, **замены)`. Проверки (`checks(P)` одной строкой в
+`checks/custom.py`): зазор каждого компонента до основания и крышки,
+досягаемость вилки (утопленность ≤ длины сопряжения), стенки стоек и колонн,
+съём крышки вверх на 1…50 мм; `thermal()` — через
+`datum.checks.thermal.enclosure_thermal`, если он есть. Отказы параметров —
+`EnclosureError` с минимумом: «нужен gap ≥ 4.5 мм», «нужно standoff ≥ 6.2».
+
 ---
 
 ## 6. Сборка — `build/`
@@ -1886,7 +1912,7 @@ CLI. Окно отрывается от терминала (`setsid -f`), жур
 
 | группа | файлы (число тестов) |
 |---|---|
-| геометрия | `test_features` (16: фаска против интеграла, резьба сходится по нитке и клинит против), `test_text` (12: кернинг не теснее 0.6 мм, без него — прежний набор), `test_prims` (23), `test_convert` (4), `test_guard` (14), `test_topology` (9), `test_measure` (23), `test_voxel` (7), `test_implicit` (21), `test_field` (23), `test_footprint` (9), `test_sweep` (5), `test_gridfinity` (11) |
+| геометрия | `test_features` (16: фаска против интеграла, резьба сходится по нитке и клинит против), `test_text` (12: кернинг не теснее 0.6 мм, без него — прежний набор), `test_prims` (23), `test_convert` (4), `test_guard` (14), `test_topology` (9), `test_measure` (23), `test_voxel` (7), `test_implicit` (21), `test_field` (23), `test_footprint` (9), `test_sweep` (5), `test_gridfinity` (11), `test_enclosure` (26) |
 | проверки | `test_motion` (15), `test_joints` (10: угол удара крышки о стойку по уравнению), `test_assembly` (20), `test_assembly_model` (16), `test_contact` (16), `test_checks_geom` (23), `test_dfam` (22), `test_analysis` (27), `test_machine` (24), `test_zones` (10), `test_printmap` (8), `test_evidence` (12), `test_chart` (7), `test_library_assumes` (5), `test_runner` (16) |
 | МКЭ | `test_fem` (32), `test_tetmesh` (28) |
 | проект | `test_project` (62), `test_hints` (7), `test_api_reference` (3), `test_params` (30), `test_params_edit` (5), `test_checks_edit` (3), `test_placement` (16), `test_finite` (23: нечисла и ложные ответы), `test_geomdiff` (7: было/стало), `test_layering` (3), `test_launcher` (2), `test_archive` (12), `test_snapshot` (19), `test_materials` (9), `test_imported` (15) |
@@ -1931,6 +1957,7 @@ features, joints, placement, measure, orient, report, section, show}`. `apps/she
 | `latch` | синтетическая коробка с защёлкой (корпус + крышка) | `assembly.yaml` со `snap`, `escape` по 5 направлениям, `insertion_force`, своя проверка; проект по умолчанию для `npm start` и `make ui` |
 | `sculpt` | подставка под шар Ø40, скульптура полем | конвейер `loft → limit_overhang → redistance → diagrid → гнездо → mesh`, черновик 1.2 мм вместо 0.5 |
 | `gridfinity` | ящик 3×2×6 с отсеками и плита | `datum.std.gridfinity`, своды над стыками ячеек как мосты |
+| `enclosure` | корпус под плату 70×50 с USB-C, крышка на винтах снизу | `datum.std.enclosure`: зазор каждого компонента, вилка в проём, высоты компонентов параметрами |
 | `dispenser` | порт носового узла дозатора зубной пасты (4 детали из 14) | аналитика и МКЭ: числа сошлись с оригиналом (деформация 1.41 %, жёсткость 0.315 Н/мм, Эйлер 21.9 Н); развёртка: 6 из 9 догадок решают исход; найден мост 55.5 мм |
 | `spool` | подставка под кабельные катушки, 168 канавок | один конвейер вместо двух у оригинала; своя проверка ловит сужение отсека 26 → 24 мм из заметок оригинала |
 
