@@ -97,6 +97,22 @@ def _ocp():
             f"для чтения STEP нужен OpenCASCADE (пакет OCP), а он не установлен: {_INSTALL}. "
             f"Без него STEP можно перевести в STL во FreeCAD или KiCad и импортировать STL"
         ) from e
+    _quiet()
+
+
+def _quiet() -> None:
+    """Снять печать сообщений OpenCASCADE в stdout.
+
+    Читатель и писатель STEP печатают статистику и разбор ошибок прямо в
+    stdout процесса (на уровне C++), а stdout у MCP-сервера — канал протокола:
+    строка «Statistics on Transfer» посреди JSON-RPC обрывает сессию агента.
+    Что важно — статус чтения — Datum проверяет сам и называет в `StepError`.
+    """
+    from OCP.Message import Message
+
+    messenger = Message.DefaultMessenger_s()
+    for printer in list(messenger.Printers()):
+        messenger.RemovePrinter(printer)
 
 
 def ocp_version() -> str:
@@ -281,11 +297,11 @@ def read_step(path: str | Path, *, tolerance: float = STEP_TOLERANCE_MM,
     моделей) тоже разбиваются, но помечаются незамкнутыми — и об этом
     замечание: из них не выйдет тела без ремонта.
     """
+    path = Path(path)
+    _ocp()                       # до первого импорта из OCP: иначе отказ без причины
     from OCP.TopAbs import TopAbs_FACE, TopAbs_SHELL, TopAbs_SOLID
     from OCP.TopExp import TopExp_Explorer
 
-    path = Path(path)
-    _ocp()
     _check_args(path, tolerance, angular)
     unit = _file_unit(path)
     parts: list[StepMesh] = []
