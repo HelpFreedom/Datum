@@ -92,12 +92,20 @@ class Hole:
     d: float
 
 
+def _watts(v):
+    """Мощность из словаря `watts`: число или вилка [низ, верх] → кортеж."""
+    return float(v) if isinstance(v, (int, float)) else tuple(float(x) for x in v)
+
+
 @dataclass(frozen=True)
 class Component:
     """Компонент коробкой: габарит в плане (x0, y0)–(x1, y1) и высота над платой.
 
     `side="bottom"` — под платой, высота вниз от её низа. `watts` — рассеиваемая
-    мощность для теплового расчёта. `model` — путь к 3D-модели KiCad, если плата
+    мощность для теплового расчёта, Вт: число или вилка (низ, верх). `theta` —
+    тепловое сопротивление кристалл→воздух корпуса, °C/Вт (паспорт или замер,
+    число или вилка), `t_max` — предел чипа, °C: с ними `Enclosure.thermal`
+    считает температуру самого чипа, а не только воздуха. `model` — путь к 3D-модели KiCad, если плата
     пришла оттуда; `source` — откуда габарит (`courtyard`, `pads`, `manual`).
     """
     name: str
@@ -107,7 +115,9 @@ class Component:
     y1: float
     height: float
     side: str = "top"
-    watts: float = 0.0
+    watts: float | tuple = 0.0
+    theta: float | tuple | None = None
+    t_max: float | None = None
     model: str = ""
     model_offset: tuple = (0.0, 0.0, 0.0)
     model_rotate: tuple = (0.0, 0.0, 0.0)
@@ -123,6 +133,18 @@ class Component:
                                  f"({self.x1:g}, {self.y1:g}) пуст")
         if self.height <= 0:
             raise EnclosureError(f"{self.name}: высота {self.height:g} мм — нужна положительная")
+        if (self.theta is None) != (self.t_max is None):
+            # Одно без другого бессмысленно: θ без предела не с чем сравнить,
+            # предел без θ не во что пересчитать. Молча пропустить — значит
+            # человек решит, что чип проверен.
+            raise EnclosureError(f"{self.name}: theta и t_max задаются вместе — "
+                                 f"θ (°C/Вт) без предела чипа не с чем сравнить, и наоборот")
+
+    @property
+    def watts_band(self) -> tuple[float, float]:
+        """Мощность вилкой (низ, верх) — `watts` бывает числом или парой."""
+        w = self.watts
+        return (float(w), float(w)) if isinstance(w, (int, float)) else (float(w[0]), float(w[1]))
 
 
 @dataclass(frozen=True)
@@ -303,7 +325,7 @@ class Board:
             q = [tf(p) for p in pts]
             xs, ys = [p[0] for p in q], [p[1] for p in q]
             comps.append(Component(fp.ref, min(xs), min(ys), max(xs), max(ys), float(h),
-                                   side=fp.side, watts=float(watts.get(fp.ref, 0.0)),
+                                   side=fp.side, watts=_watts(watts.get(fp.ref, 0.0)),
                                    model=fp.model, model_offset=fp.model_offset,
                                    model_rotate=fp.model_rotate, at=(x, y, fp.at[2]),
                                    footprint=fp.lib, source=src))
@@ -979,43 +1001,75 @@ class Enclosure:
                         "крышка снимается вверх без задеваний" if ok else f"крышка {where}",
                         worst, unit="мм³", op="<=", threshold=max_vol)]
 
-    def thermal(self, limit: float, *, ambient: float = 25.0, **kw) -> list:
-        """Нагрев воздуха в корпусе — через `datum.checks.thermal.enclosure_thermal`.
+    def thermal(self, limit: float | None = None, *, ambient: float = 25.0, **kw) -> list:
+        """Нагрев в корпусе — через `datum.checks.thermal`.
 
         `limit` — допустимая температура ВОЗДУХА внутри, °C (не перегрев): у
-        каждого изделия своя, поэтому без умолчания. Прочее (`wall`,
-        `conductivity`, `h_out`…) уходит в расчёт как есть.
+        каждого изделия своя, поэтому без умолчания. Если у компонентов есть
+        `theta` и `t_max`, считается температура каждого такого чипа
+        (`component_temperature`) — тогда предел воздуха можно не давать, а
+        отчёт отвечает, нужен ли вентилятор и какой. Прочее (`wall`,
+        `conductivity`, `h_out`, `fan_flow`, `fan_pressure`…) уходит в расчёт
+        как есть.
 
         Тяга идёт только между щелями на РАЗНОЙ высоте. Если все щели на одном
-        уровне (только в крышке), расчёт считает корпус закрытым и говорит об
-        этом: обмен через одну решётку есть, но формула тяги его не описывает,
-        а занижать нагрев молча нельзя.
+        уровне (только в крышке), расчёт без вентилятора считает корпус
+        закрытым и говорит об этом: обмен через одну решётку есть, но формула
+        тяги его не описывает, а занижать нагрев молча нельзя. С вентилятором
+        щели в одной крышке годятся: ему разнос по высоте не нужен.
         """
         import dataclasses
 
-        power = sum(c.watts for c in self.board.components)
         try:
-            from datum.checks.thermal import enclosure_thermal
+            from datum.checks.thermal import component_temperature, enclosure_thermal
         except ImportError:
             return [self._r("тепло", "Нагрев в корпусе", True,
-                            "тепловой расчёт недоступен: нет datum.checks.thermal.enclosure_thermal",
+                            "тепловой расчёт недоступен: нет datum.checks.thermal",
                             status="skip")]
+        comps = self.board.components
+        chips = [c for c in comps if c.theta is not None]
+        if limit is None and not chips:
+            raise EnclosureError("thermal: нет ни предела воздуха, ни компонентов с theta и "
+                                 "t_max — проверять нечего")
+        fan = kw.get("fan_flow") is not None
         vent_area, vent_h, note = self.vent_area_mm2, self.vent_height, ""
-        if vent_area > 0 and vent_h <= 0:
+        if vent_area > 0 and vent_h <= 0 and not fan:
             note = (f"; щели {vent_area:.0f} мм² все на одной высоте — тяги нет, они не "
                     f"учтены (оценка с запасом). Добавьте низкие щели в стенках на вход")
             vent_area = 0.0
         kw.setdefault("wall", self.wall)
-        res = enclosure_thermal(power=power, area=self.outer_area_mm2, vent_area=vent_area,
-                                vent_height=vent_h if vent_area > 0 else 0.0,
-                                limit=limit, ambient=ambient, **kw)
+        common = dict(area=self.outer_area_mm2, vent_area=vent_area,
+                      vent_height=vent_h if vent_area > 0 else 0.0, ambient=ambient, **kw)
+        if chips:
+            lo = sum(c.watts_band[0] for c in comps if c.theta is None)
+            hi = sum(c.watts_band[1] for c in comps if c.theta is None)
+            res = component_temperature(
+                components=[{"name": c.name, "watts": c.watts_band, "theta": c.theta,
+                             "limit": c.t_max} for c in chips],
+                power=(lo, hi), limit=limit, **common)
+        else:
+            lo = sum(c.watts_band[0] for c in comps)
+            hi = sum(c.watts_band[1] for c in comps)
+            if hi > lo:
+                # enclosure_thermal берёт одно число: вилку мощности честно даёт
+                # только расчёт по чипам, а здесь — верх вилки, сторона запаса.
+                note += f"; мощность {lo:g}…{hi:g} Вт — взят верх"
+            res = [enclosure_thermal(power=hi, limit=limit, **common)]
         if note:
-            res = dataclasses.replace(res, message=res.message.rstrip(".") + note)
-        return [res]
+            res[0] = dataclasses.replace(res[0], message=res[0].message.rstrip(".") + note)
+        return res
 
-    def checks(self, P=None, *, min_clear: float = 0.5, thermal: float | None = None) -> list:
-        """Все проверки корпуса одним списком — для `checks/custom.py`."""
+    def checks(self, P=None, *, min_clear: float = 0.5, thermal: float | None = None,
+               **thermal_kw) -> list:
+        """Все проверки корпуса одним списком — для `checks/custom.py`.
+
+        thermal — предел температуры воздуха внутри, °C; None — без теплового
+        расчёта, если ни у одного компонента нет theta (а есть — чипы
+        проверяются и без предела воздуха). Прочие именованные аргументы (`fan_flow`, `conductivity`…) уходят
+        в `thermal`.
+        """
         out = self.check_clearance(min_clear) + self.check_ports() + self.check_bosses() \
             + self.check_lift()
-        # thermal — предел температуры воздуха внутри, °C; None — без теплового расчёта.
-        return out + (self.thermal(thermal) if thermal is not None else [])
+        if thermal is None and not any(c.theta is not None for c in self.board.components):
+            return out
+        return out + self.thermal(thermal, **thermal_kw)

@@ -14,7 +14,8 @@ def board(P) -> Board:
         hole_d=P.HOLE_D, hole_inset=P.HOLE_INSET,
         components=[
             Component("J1", -P.USB_OVERHANG, P.USB_POS - 4.7, 7.3, P.USB_POS + 4.7, P.H_J1),
-            Component("U1", 28, 18, 38, 28, P.H_U1, watts=P.W_U1),
+            Component("U1", 28, 18, 38, 28, P.H_U1, watts=P.W_U1,
+                      theta=P.TH_U1, t_max=P.T_U1_MAX),
             Component("L1", 46, 30, 52, 36, P.H_L1),
             Component("C1", 20, 8, 22, 9.3, P.H_C1, side="bottom"),
         ],

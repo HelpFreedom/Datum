@@ -17,7 +17,9 @@ H_J1:  {value: 3.26, unit: mm, provenance: standard, ref: "гнездо USB Type
 H_U1:  {value: 2.0, unit: mm, provenance: assumed, range: [1.0, 2.5], measure_hint: "штангенциркулем над платой", reason: "QFN с радиатором: паспорт 1.0 + радиатор, замерить"}
 H_L1:  {value: 4.0, unit: mm, provenance: assumed, range: [3.0, 4.5], measure_hint: "по паспорту выбранного дросселя", reason: "дроссель 6×6, паспорт серии — до 4 мм"}
 H_C1:  {value: 1.0, unit: mm, provenance: assumed, range: [0.6, 1.3], measure_hint: "по паспорту конденсатора", reason: "керамика 0805 снизу, паспорт ≤ 1.0"}
-T_AIR_MAX: {value: 50, unit: °C, provenance: chosen, reason: "воздух внутри: U1 допускает 85 °C, собственный перегрев кристалла над воздухом ~20 К, остальное — запас"}
+T_AIR_MAX: {value: 50, unit: °C, provenance: chosen, reason: "воздух внутри — для компонентов без θ (дроссель, керамика); U1 проверяется сам: воздух + P·θ против T_U1_MAX"}
+TH_U1: {value: 40, unit: °C/W, provenance: assumed, range: [25, 60], measure_hint: "термопара на корпус U1 и в воздух корпуса под нагрузкой: θ = (T_U1 − T_воздуха) / P", reason: "θJA у QFN 3×3 с площадкой по паспортам — 35…50 °C/Вт на плате JEDEC 4 слоя; на маленькой двухслойной хуже, с радиатором лучше — вилка шире паспорта"}
+T_U1_MAX: {value: 85, unit: °C, provenance: chosen, reason: "предел корпуса U1 — промышленный диапазон по паспорту; до Tj max 125 °C остаётся запас на ошибку θ"}
 W_U1:  {value: 0.5, unit: W, provenance: assumed, range: [0.2, 1.0], measure_hint: "ток потребления × напряжение под нагрузкой", reason: "рассеяние U1 при полной нагрузке, оценка"}
 
 # Корпус

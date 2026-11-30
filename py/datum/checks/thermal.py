@@ -580,7 +580,7 @@ def component_temperature(*, components, limit: float | None = None, power=0.0,
 
     # --- воздух
     air_status = verdict(air_lo, air_hi, limit) if limit is not None else "pass"
-    air_msg = (f"{name}: {p_lo:g}…{p_hi:g} Вт внутри, воздух {air_lo:.1f}…{air_hi:.1f} °C "
+    air_msg = (f"{name}: {_r(p_lo, p_hi, 'g')} Вт внутри, воздух {_r(air_lo, air_hi)} °C "
                f"над {ambient:g} °C" + (f" при пределе {limit:g} °C" if limit is not None
                                         else " (предел воздуха не задан — судят чипы)")
                + f". Площадь {env['area']:.0f} мм² ({env['area_note']}).")
