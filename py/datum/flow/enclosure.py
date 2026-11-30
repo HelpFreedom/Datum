@@ -95,9 +95,10 @@ class AirflowResult:
                     + ". Попробуйте шаг крупнее, больше времени (max_minutes) или "
                       "проверьте, не колеблется ли течение (история сходимости).")
         lines = [head,
-                 f"  воздух внутри: максимум {s['t_air_max']:.1f} °C в точке "
+                 f"  воздух внутри: горячий карман {s['t_air_max']:.1f} °C в точке "
                  f"({', '.join(f'{v:.0f}' for v in s['hot_at'])}) мм, среднее "
-                 f"{s['t_air_mean']:.1f} °C (окружающий {self.ambient:g} °C)",
+                 f"{s['t_air_mean']:.1f} °C (окружающий {self.ambient:g} °C); вплотную "
+                 f"к источнику — {s['t_air_at_source']:.1f} °C",
                  f"  скорость воздуха внутри до {s['v_inside_mm_s']:.0f} мм/с, "
                  f"Ra ≈ {s['ra']:.1e} (ламинарно до ~1e8)",
                  f"  тепло: {s['heat']['source']:.2f} Вт выделено; ушло через стенки "
@@ -234,10 +235,21 @@ def airflow(bodies: list[Body], sources: list[Source], *, ambient: float = 25.0,
         raise FlowError("в коробке «внутри» нет ни одной ячейки воздуха — проверьте inside")
     res = AirflowResult(solution=sol, origin=origin, step=step, ambient=ambient,
                         inside=inner, sources=masks, notes=notes)
+    from scipy import ndimage
+
     T = sol.T
     vel = np.linalg.norm(sol.centre_velocity(), axis=-1)
-    flat = np.where(inner, T, -np.inf)
-    hot = np.unravel_index(int(np.argmax(flat)), shape)
+    hottest = np.unravel_index(int(np.argmax(np.where(inner, T, -np.inf))), shape)
+    # Горячий КАРМАН — не ячейка у самой поверхности компонента: та всегда
+    # почти как компонент и про воздух ничего не говорит. Ищем самую горячую
+    # ячейку не ближе одной ячейки к источнику.
+    near = np.zeros(shape, bool)
+    for m in masks.values():
+        near |= m
+    near = ndimage.binary_dilation(near)
+    pocket = inner & ~near
+    hot = (np.unravel_index(int(np.argmax(np.where(pocket, T, -np.inf))), shape)
+           if pocket.any() else hottest)
     t_mean = float(T[inner].mean())
     walls = sum(sol.heat.get(f, 0.0) for f in ("x-", "x+", "y-", "y+", "z-"))
     up = sol.heat.get("z+", 0.0)
@@ -245,6 +257,7 @@ def airflow(bodies: list[Body], sources: list[Source], *, ambient: float = 25.0,
     res.stats = {
         "grid": list(shape), "cells": cells, "step_mm": step,
         "t_air_max": float(T[hot]), "t_air_mean": t_mean,
+        "t_air_at_source": float(T[hottest]),
         "hot_at": [round(v, 1) for v in res.centre(*hot)], "hot_index": [int(v) for v in hot],
         "v_inside_mm_s": float(vel[inner].max() * 1000), "v_max_mm_s": float(vel.max() * 1000),
         "ra": rayleigh(G_BETA(air), max(t_mean - ambient, 0.0), (box[5] - box[2]) / 1000,

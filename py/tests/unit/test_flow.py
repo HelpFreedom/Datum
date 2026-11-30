@@ -58,3 +58,35 @@ def test_air_properties_at_room_temperature():
     assert 1.5e-5 < air["nu"] < 1.6e-5          # таблица: 1.56e-5 м²/с
     assert 0.0255 < air["k"] < 0.0265            # таблица: 0.0261 Вт/(м·К)
     assert 0.70 < air["nu"] / air["alpha"] < 0.73
+
+
+def test_closed_box_agrees_with_lumped_model_in_order():
+    """Закрытая коробка с нагревателем: средний воздух внутри — в пределах
+    порядка от сосредоточенной модели `enclosure_thermal`.
+
+    Совпадения до градуса здесь не ждут и не должны: у сосредоточенной модели
+    наружная отдача — вилка h 4…10 Вт/(м²·К), у поля — слой воздуха `margin`
+    до стенок «комнаты» и никакого излучения (теплее). Проверяется, что поле не
+    врёт в разы: перегрев в пределах [0.5·оптимистичного, 2·пессимистичного].
+    """
+    from datum.checks.thermal import enclosure_thermal
+    from datum.flow.enclosure import Body, Source, airflow
+    from datum.geom.booleans import diff
+    from datum.geom.prims import box
+
+    a, wall = 30.0, 3.0
+    shell = diff(box(-a / 2, a / 2, -a / 2, a / 2, 0, a),
+                 [box(-a / 2 + wall, a / 2 - wall, -a / 2 + wall, a / 2 - wall, wall, a - wall)])
+    res = airflow([Body("коробка", shell, 0.2)],
+                  [Source("нагреватель", 0.3, box=(-4.5, -4.5, wall, 4.5, 4.5, wall + 3))],
+                  ambient=25.0, step=3.0, margin=9.0, top_margin=12.0,
+                  inside=(-a / 2 + wall, -a / 2 + wall, wall, a / 2 - wall, a / 2 - wall, a - wall),
+                  time_limit=240)
+    assert res.usable, res.report()
+    rise = res.stats["t_air_mean"] - 25.0
+    area = 6 * a * a
+    pess = enclosure_thermal(power=0.3, limit=200, area=area, wall=wall, h_out=(4.0, 4.0))
+    opt = enclosure_thermal(power=0.3, limit=200, area=area, wall=wall, h_out=(10.0, 10.0))
+    lo, hi = opt.value - 25.0, pess.value - 25.0
+    assert 0.5 * lo <= rise <= 2 * hi, (rise, lo, hi)
+    assert res.stats["heat"]["balance"] < 0.05

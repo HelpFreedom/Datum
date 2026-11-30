@@ -392,7 +392,7 @@ def _heat(g: _Grid, U, T, *, want_faces: bool = False):
 
 def solve(p: Problem, *, max_steps: int = 200_000, time_limit: float = 600.0,
           tol: float = 1e-4, balance_tol: float = 0.01, check_every: int = 50,
-          cfl: float = 0.8, window: int = 40, spread_tol: float = 0.02,
+          cfl: float = 0.8, window: int = 30, spread_tol: float = 0.03,
           progress=None) -> Solution:
     """Идти псевдовременем до стационара или до предела шагов/времени.
 
@@ -436,7 +436,15 @@ def solve(p: Problem, *, max_steps: int = 200_000, time_limit: float = 600.0,
     for step in range(1, max_steps + 1):
         if step % 10 == 1:
             speed = sum(float(np.abs(U[a]).max()) for a in g.axes)
-            dt = cfl / (speed / h + 2 * ndim * g.D / (h * h))
+            # Тела прогреваются псевдовременем: их теплоёмкость подобрана так,
+            # чтобы диффузия в них занимала половину того бюджета устойчивости,
+            # что уже съела конвекция. Пока воздух неподвижен — как воздух;
+            # когда струи ограничили шаг — тела греются быстрее (иначе плата
+            # и стенки догоняли бы стационар десятки тысяч шагов). Стационар
+            # от теплоёмкости не зависит, поэтому её можно менять на ходу.
+            d_solid = max(g.D, 0.5 * speed * h / (2 * ndim))
+            g.C = np.where(g.fluid, p.rho_c, np.maximum(p.k / d_solid, 1e-12))
+            dt = cfl / (speed / h + 2 * ndim * d_solid / (h * h))
         rhs = _velocity_rhs(g, U, T)
         Us = [None if U[a] is None else U[a] + dt * rhs[a] for a in range(3)]
         if g.open_top:
@@ -492,14 +500,17 @@ def solve(p: Problem, *, max_steps: int = 200_000, time_limit: float = 600.0,
             if rT < tol and ru < tol and balance < balance_tol:
                 status = "converged"
                 break
+            # Размах меряется от перегрева воздуха над опорной температурой, а
+            # не от всего перепада: горячий компонент раздул бы допуск вдвое.
+            heat_span = max(float(tf.max()) - p.t_ref, span * 1e-3)
             if mean is None and len(history) >= 2 * window and _quiet(
-                    history[-window:], span, balance_tol, spread_tol, q_src):
+                    history[-window:], heat_span, balance_tol, spread_tol, q_src):
                 mean = {"n": 0, "T": np.zeros_like(T),
                         "U": [None if x is None else np.zeros_like(x) for x in U],
                         "from": len(history)}
             elif mean is not None and len(history) - mean["from"] >= window:
                 tail = history[mean["from"]:]
-                if _quiet(tail, span, balance_tol, spread_tol, q_src):
+                if _quiet(tail, heat_span, balance_tol, spread_tol, q_src):
                     status = "averaged"
                     hot = [r["t_air_max"] for r in tail]
                     avg = [r["t_air_mean"] for r in tail]
@@ -536,7 +547,11 @@ def _quiet(rows: list, span: float, balance_tol: float, spread_tol: float,
     hot = [r["t_air_max"] for r in rows]
     avg = [r["t_air_mean"] for r in rows]
     scale = max(span, 1e-12)
-    if (max(hot) - min(hot)) / scale > spread_tol or (max(avg) - min(avg)) / scale > spread_tol:
+    # Наибольшая температура воздуха — одна ячейка у корня струи над
+    # компонентом, она «дышит» сильнее всего; ей допуск втрое шире. Среднее —
+    # интеграл, по нему и судим строго. Размах обоих уходит в заметки.
+    if (max(hot) - min(hot)) / scale > 3 * spread_tol or \
+            (max(avg) - min(avg)) / scale > spread_tol:
         return False
     if not q_src:
         return True

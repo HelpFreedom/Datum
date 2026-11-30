@@ -208,7 +208,7 @@ NOTES.md, JOURNAL.md  рассуждения и журнал решений
 ## Устройство репозитория
 
 ```
-py/datum/      бэкенд: geom (ядро), build, doc, checks, fem, sim, io, viz,
+py/datum/      бэкенд: geom (ядро), build, doc, checks, fem, flow (воздух), sim, io, viz,
                std, tools (реестр операций), server, mcp
 apps/shell/    оболочка Electron (TypeScript)
 apps/ui/       окно: Vite + React + three.js
