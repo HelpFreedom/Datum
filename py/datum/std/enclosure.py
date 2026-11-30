@@ -422,12 +422,14 @@ class Enclosure:
                  board_fix: str = "insert", board_screw="M3",
                  lid_screws: str | None = "below", lid_screw="M3", lid_fix: str = "insert",
                  fit: float = 0.2, lip_h: float = 2.0, lip_w: float = MIN_WALL,
-                 port_clear: float = PORT_CLEAR, name: str = "корпус"):
+                 port_clear: float = PORT_CLEAR, boss_wall: float = MIN_WALL,
+                 name: str = "корпус"):
         self.board = board
         self.wall, self.floor, self.lid_t, self.gap = wall, floor, lid, gap
         self.standoff, self.top_clear, self.corner_r = standoff, top_clear, corner_r
         self.fit, self.lip_h, self.lip_w, self.port_clear = fit, lip_h, lip_w, port_clear
         self.name = name
+        self.boss_wall = boss_wall              # стенка стоек и колонн вокруг отверстия
         if board_fix not in ("insert", "self_tap"):
             raise EnclosureError(f"board_fix {board_fix!r}: insert или self_tap")
         if lid_screws not in ("below", "above", None):
@@ -509,8 +511,8 @@ class Enclosure:
         if self.lid_screws is None:
             return 0.0
         if self.lid_screws == "below":
-            return max(f.hole_d, f.clear_d, f.cbore_d) + 2 * MIN_WALL
-        return f.hole_d + 2 * MIN_WALL
+            return max(f.hole_d, f.clear_d, f.cbore_d) + 2 * self.boss_wall
+        return f.hole_d + 2 * self.boss_wall
 
     @property
     def lid_boss_h(self) -> float:
@@ -594,7 +596,7 @@ class Enclosure:
                     f"{f.size} глубиной {f.depth:g} мм не помещается в стойку {self.standoff:g} "
                     f"+ дно {self.floor:g} (под ним {MIN_UNDER} мм): нужно standoff ≥ "
                     f"{f.depth + MIN_UNDER - self.floor:g}")
-        boss_d = f.hole_d + 2 * MIN_WALL
+        boss_d = f.hole_d + 2 * self.boss_wall
         ox, oy = self.origin
         iw, idp, _ = self.inner
         cols = self._column_shapes()
@@ -767,7 +769,7 @@ class Enclosure:
                                  for s in self._column_shapes()])
         body = [shell]
         cuts: list[Solid] = []
-        boss_d = f.hole_d + 2 * MIN_WALL
+        boss_d = f.hole_d + 2 * self.boss_wall
         for h in self.board.holes:
             x, y = ox + h.x, oy + h.y
             body.append(cyl_z(boss_d, self.floor - _EPS, self.z_board, x, y, n=48))
@@ -941,19 +943,22 @@ class Enclosure:
         return out
 
     def check_bosses(self) -> list:
-        """Стенка вокруг отверстий стоек, колонн и бобышек ≥ MIN_WALL."""
+        """Стенка вокруг отверстий стоек, колонн и бобышек ≥ MIN_WALL.
+
+        Строится она из `boss_wall` — проверка ловит, когда его ужали ниже
+        правила мастерской (или подменили отверстие крепежа шире).
+        """
         out = []
         f, lf = self.board_f, self.lid_f
         if self.board.holes:
-            w = MIN_WALL                       # стойка строится как отверстие + 2·MIN_WALL
-            boss_d = f.hole_d + 2 * w
-            t = (boss_d - f.hole_d) / 2
+            boss_d = f.hole_d + 2 * self.boss_wall
+            t = round((boss_d - f.hole_d) / 2, 6)
             out.append(self._r("стойки.стенка", "Стенка стойки", t >= MIN_WALL - 1e-9,
                                f"стойки ⌀{boss_d:g} под ⌀{f.hole_d:g}: стенка {t:.2f} мм",
                                t, op=">=", threshold=MIN_WALL))
         if self.lid_screws is not None:
             hole = max(lf.cbore_d, lf.hole_d) if self.lid_screws == "below" else lf.hole_d
-            t = (self.column_d - hole) / 2
+            t = round((self.column_d - hole) / 2, 6)
             out.append(self._r("колонны.стенка", "Стенка колонны", t >= MIN_WALL - 1e-9,
                                f"колонны ⌀{self.column_d:g} под ⌀{hole:g}: стенка {t:.2f} мм",
                                t, op=">=", threshold=MIN_WALL))

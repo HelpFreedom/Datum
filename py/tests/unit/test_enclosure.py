@@ -272,3 +272,14 @@ def test_component_models_need_the_step_branch():
             b.component_solids(use_models=True)
     boxes = b.component_solids()
     assert vol(boxes["U1"]) == pytest.approx(7.4 * 5.4 * 1.75, rel=1e-3)
+
+
+def test_thin_boss_wall_fails_the_boss_check():
+    e = _enc(boss_wall=1.2)
+    bad = [r for r in e.check_bosses() if not r.ok]
+    assert {r.id for r in bad} == {"корпус.стойки.стенка", "корпус.колонны.стенка"}
+
+
+def test_thermal_is_skipped_or_delegated():
+    r = _enc().thermal()
+    assert r and all(x.status in ("pass", "fail", "warn", "skip") for x in r)
