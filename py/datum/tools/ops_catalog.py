@@ -106,14 +106,17 @@ async def catalog_index(
              "берётся парный STEP). В проект модель кладёт catalog_import."))
 async def catalog_fetch(
     source: Annotated[Source, Arg(help="источник: kicad, freecad или adafruit")],
-    path: Annotated[str, Arg(help="путь файла в источнике (из catalog_search)")],
+    # НЕ `path`: аргументы с этим именем слой MCP (`remote._PATH_ARGS`) считает
+    # файлами на диске и приклеивает к каталогу проекта — путь в каталоге
+    # превращался в «home/boris/…/3968 Speaker 40mm.step» и не находился.
+    item: Annotated[str, Arg(help="путь файла в источнике — поле path из catalog_search")],
     refresh: Annotated[bool, Arg(help="скачать заново, даже если файл в кеше")] = False,
 ) -> dict[str, Any]:
     def run():
         from datum.catalog import CatalogError, origin_of
 
         try:
-            local = _fetch(source, path, refresh)
+            local = _fetch(source, item, refresh)
         except CatalogError as e:
             return _err(str(e))
         origin = origin_of(local) or {}
@@ -149,7 +152,10 @@ def _run_import(fn, kwargs: dict, headroom_mb: int) -> dict:
 async def catalog_import(
     project: Project,
     source: Annotated[Source, Arg(help="источник: kicad, freecad или adafruit")],
-    path: Annotated[str, Arg(help="путь файла в источнике (из catalog_search)")],
+    # НЕ `path`: аргументы с этим именем слой MCP (`remote._PATH_ARGS`) считает
+    # файлами на диске и приклеивает к каталогу проекта — путь в каталоге
+    # превращался в «home/boris/…/3968 Speaker 40mm.step» и не находился.
+    item: Annotated[str, Arg(help="путь файла в источнике — поле path из catalog_search")],
     name: Annotated[str | None, Arg(help="имя модели в проекте; пусто — по имени файла")] = None,
     to_bed: Annotated[bool, Arg(help="поставить деталью на стол (import_to_bed), а не "
                                      "образцом")] = False,
@@ -164,7 +170,7 @@ async def catalog_import(
         from datum.tools.registry import OPS
 
         try:
-            local = _fetch(source, path, False)
+            local = _fetch(source, item, False)
         except CatalogError as e:
             return _err(str(e))
         origin = origin_of(local)

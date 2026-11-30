@@ -173,7 +173,7 @@ def test_github_search_and_import_into_project(net, tmp_path, monkeypatch):
     root = tmp_path / "проект"
     init_project(root)
     out = asyncio.run(catalog_import(project=str(root), source="adafruit",
-                                     path="4884 Feather RP2040/4884 Feather RP2040.stl",
+                                     item="4884 Feather RP2040/4884 Feather RP2040.stl",
                                      name="feather"))
     assert "error" not in out, out
     meta = json.loads((root / "imported" / "feather" / "meta.json").read_text(encoding="utf-8"))
@@ -182,7 +182,7 @@ def test_github_search_and_import_into_project(net, tmp_path, monkeypatch):
     assert "ЛИЦЕНЗИЯ: MIT" in out["report"]
 
     # Путь не из индекса не скачивается: каталог — не прокси к любому файлу.
-    bad = asyncio.run(catalog_import(project=str(root), source="adafruit", path="../secret.stl"))
+    bad = asyncio.run(catalog_import(project=str(root), source="adafruit", item="../secret.stl"))
     assert "error" in bad
 
 
@@ -215,3 +215,18 @@ def test_proxy_only_when_set(monkeypatch):
     opener = N._opener()
     assert any(isinstance(h, urllib.request.ProxyHandler) and h.proxies.get("https") == "http://p:1"
                for h in opener.handlers)
+
+
+def test_catalog_item_is_not_taken_for_a_file_on_disk():
+    """Путь В КАТАЛОГЕ — не путь на диске. Слой MCP делает абсолютными аргументы
+    с именами из `_PATH_ARGS`; назови аргумент `path` — и «3968 Speaker 40mm/…»
+    приезжал в операцию как «/home/…/проект/3968 Speaker 40mm/…» (живой отказ
+    catalog_import в окне)."""
+    import inspect
+
+    from datum.tools.registry import OPS
+    from datum.tools.remote import _PATH_ARGS
+
+    for name in ("catalog_fetch", "catalog_import"):
+        args = set(inspect.signature(OPS[name].fn).parameters)
+        assert "item" in args and not args & set(_PATH_ARGS), (name, args)
