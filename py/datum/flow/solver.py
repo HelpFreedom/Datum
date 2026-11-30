@@ -146,6 +146,11 @@ class Solution:
     def converged(self) -> bool:
         return self.status == "converged"
 
+    @property
+    def usable(self) -> bool:
+        """Можно ли показывать поле ответом: стационар или честное среднее."""
+        return self.status in ("converged", "averaged")
+
     def centre_velocity(self) -> np.ndarray:
         """Скорость в центрах ячеек (nx, ny, nz, 3) — для картинок и максимума."""
         u, v, w = self.U
@@ -387,12 +392,24 @@ def _heat(g: _Grid, U, T, *, want_faces: bool = False):
 
 def solve(p: Problem, *, max_steps: int = 200_000, time_limit: float = 600.0,
           tol: float = 1e-4, balance_tol: float = 0.01, check_every: int = 50,
-          cfl: float = 0.8, progress=None) -> Solution:
+          cfl: float = 0.8, window: int = 40, spread_tol: float = 0.02,
+          progress=None) -> Solution:
     """Идти псевдовременем до стационара или до предела шагов/времени.
 
     Результат всегда возвращается — с честным статусом: поле, не дошедшее до
     стационара, нужно для разбора («почему не сошлось»), но ответом быть не
-    может. Это решают вызывающие по `Solution.converged`.
+    может. Это решают вызывающие по `Solution.usable`.
+
+    КОЛЕБЛЮЩЕЕСЯ ТЕЧЕНИЕ. Струя над горячим компонентом и выход через щели
+    на грубой сетке часто не замирают, а «дышат»: изменения за шаг не падают
+    ниже `tol` никогда. Стационара у такой задачи нет, и ждать его бессмысленно.
+    Тогда, если за последние `window` проверок средняя и наибольшая
+    температура воздуха гуляют меньше чем на `spread_tol` от перепада
+    температур в области, а тепло сходится в среднем за окно, решатель ещё
+    `window` проверок КОПИТ СРЕДНЕЕ и отдаёт его со статусом `averaged` и
+    размахом в заметках. Это не стационар, и так и сказано; но средняя
+    температура при размахе в проценты — честный инженерный ответ. Размах
+    больше — `unconverged`, поля ответом нет.
     """
     started = time.perf_counter()
     g = _Grid(p)
@@ -415,6 +432,7 @@ def solve(p: Problem, *, max_steps: int = 200_000, time_limit: float = 600.0,
     tau = h * h / g.D                      # время диффузии через одну ячейку
     dt = cfl * h * h / (2 * ndim * g.D)
     since = 0.0
+    mean = None                            # накопитель среднего (см. «колеблющееся течение»)
     for step in range(1, max_steps + 1):
         if step % 10 == 1:
             speed = sum(float(np.abs(U[a]).max()) for a in g.axes)
@@ -443,6 +461,11 @@ def solve(p: Problem, *, max_steps: int = 200_000, time_limit: float = 600.0,
         U = Us
         T = T + dt * _heat(g, U, T)
         t += dt
+        if mean is not None:
+            mean["n"] += 1
+            mean["T"] += T
+            for a in g.axes:
+                mean["U"][a] += U[a]
         since += dt
         if step % check_every == 0 or step == max_steps:
             if not np.isfinite(T).all() or not all(np.isfinite(U[a]).all() for a in g.axes):
@@ -458,14 +481,37 @@ def solve(p: Problem, *, max_steps: int = 200_000, time_limit: float = 600.0,
             uscale = max(umax, p.nu / h)
             rT = float(np.abs(T - T_prev).max()) / span * tau / since
             ru = max(float(np.abs(U[a] - U_prev[a]).max()) for a in g.axes) / uscale * tau / since
+            tf = T[g.fluid]
             history.append({"step": step, "t": t, "dT": rT, "dU": ru, "balance": balance,
-                            "umax": umax, "tmax": float(T.max())})
+                            "umax": umax, "tmax": float(T.max()),
+                            "t_air_max": float(tf.max()), "t_air_mean": float(tf.mean()),
+                            "net": q_src - out})
             if progress is not None:
                 progress(history[-1])
             T_prev, U_prev, since = T.copy(), [None if x is None else x.copy() for x in U], 0.0
             if rT < tol and ru < tol and balance < balance_tol:
                 status = "converged"
                 break
+            if mean is None and len(history) >= 2 * window and _quiet(
+                    history[-window:], span, balance_tol, spread_tol, q_src):
+                mean = {"n": 0, "T": np.zeros_like(T),
+                        "U": [None if x is None else np.zeros_like(x) for x in U],
+                        "from": len(history)}
+            elif mean is not None and len(history) - mean["from"] >= window:
+                tail = history[mean["from"]:]
+                if _quiet(tail, span, balance_tol, spread_tol, q_src):
+                    status = "averaged"
+                    hot = [r["t_air_max"] for r in tail]
+                    avg = [r["t_air_mean"] for r in tail]
+                    notes.append(
+                        f"течение не стационарно (колеблется): поле — СРЕДНЕЕ за "
+                        f"{tail[-1]['t'] - tail[0]['t']:.1f} с по {mean['n']} шагам; размах "
+                        f"наибольшей температуры воздуха {min(hot):.2f}…{max(hot):.2f}, "
+                        f"средней {min(avg):.2f}…{max(avg):.2f}")
+                    T = mean["T"] / mean["n"]
+                    U = [None if x is None else x / mean["n"] for x in mean["U"]]
+                    break
+                mean = None                     # снова раскачалось — ждём заново
             if time.perf_counter() - started > time_limit:
                 notes.append(f"вышло отведённое время {time_limit:.0f} с на шаге {step}")
                 break
@@ -480,6 +526,22 @@ def solve(p: Problem, *, max_steps: int = 200_000, time_limit: float = 600.0,
     return Solution(T=T, U=U, solid=p.solid, h=h, status=status, steps=step,
                     pseudo_time=t, seconds=time.perf_counter() - started,
                     history=history, heat={"source": q_src, **faces}, notes=notes)
+
+
+def _quiet(rows: list, span: float, balance_tol: float, spread_tol: float,
+           q_src: float) -> bool:
+    """Затихло ли «в среднем»: температуры воздуха гуляют в пределах доли
+    перепада, а тепло сходится по среднему за окно (мгновенный небаланс у
+    дышащего течения скачет, и по нему одному судить нельзя)."""
+    hot = [r["t_air_max"] for r in rows]
+    avg = [r["t_air_mean"] for r in rows]
+    scale = max(span, 1e-12)
+    if (max(hot) - min(hot)) / scale > spread_tol or (max(avg) - min(avg)) / scale > spread_tol:
+        return False
+    if not q_src:
+        return True
+    net = abs(sum(r["net"] for r in rows) / len(rows))
+    return net / abs(q_src) < balance_tol
 
 
 def rayleigh(gbeta: float, dt: float, length: float, nu: float, alpha: float) -> float:

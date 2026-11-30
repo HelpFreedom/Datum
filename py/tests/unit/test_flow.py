@@ -45,7 +45,6 @@ def test_open_side_face_is_refused():
 
 def test_unconverged_field_is_flagged():
     """Обрезанный по шагам расчёт не выдаётся за ответ."""
-    nu, sol = cavity(1e4, 16, time_limit=60)
     p = Problem(solid=np.zeros((16, 1, 16), bool), h=1 / 16, k=np.ones((16, 1, 16)),
                 q=np.zeros((16, 1, 16)), nu=0.71, alpha=1.0, rho_c=1.0, gbeta=1e4 * 0.71,
                 t_ref=0.5, bc={"x-": ("wall", 1.0), "x+": ("wall", 0.0)}, t_init=0.5)
