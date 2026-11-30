@@ -325,6 +325,26 @@ def _as_printed(obj) -> tuple[trimesh.Trimesh, list[str]]:
     return to_trimesh(body), notes
 
 
+def union_closed(meshes: list[trimesh.Trimesh]) -> tuple[list[trimesh.Trimesh], list[int]]:
+    """Замкнутые сетки — одним телом (булево объединение manifold3d).
+
+    Возвращает (сетки, номера негодных). Хоть одна не многообразна — слияния
+    нет: сетки возвращаются как есть, а номера негодных называются, чтобы
+    вызывающий сказал об этом человеку (как `_as_printed` у 3MF). Нужна
+    чтению STEP (`io.step`): ядро импортирует только `geom`.
+    """
+    from manifold3d import Manifold, OpType
+
+    mans = [from_trimesh(m) for m in meshes]
+    bad = [i for i, m in enumerate(mans)
+           if str(m.status()).removeprefix("Error.") != "NoError" or m.is_empty()]
+    if bad:
+        return list(meshes), bad
+    if len(mans) == 1:
+        return [meshes[0]], []
+    return [to_trimesh(Manifold.batch_boolean(mans, OpType.Add))], []
+
+
 def load_objects(path: str | Path, *, tolerance: float | None = None,
                  angular: float | None = None) -> tuple[list[LoadedObject], list[str]]:
     """Файл ПО ОБЪЕКТАМ, в координатах файла, мм, — и замечания о файле.

@@ -348,24 +348,18 @@ def _merged_trimesh(read: StepRead, *, name: str = ""):
     а перекрытия тел считались бы в объёме дважды.
     """
     import trimesh
-    from manifold3d import Manifold, OpType
 
-    from datum.geom.convert import from_trimesh, to_trimesh
+    from datum.geom.repair import union_closed
 
-    closed = [p.trimesh() for p in read.parts if p.closed]
+    named = [p for p in read.parts if p.closed]
     loose = [p.trimesh() for p in read.parts if not p.closed]
     meshes = []
-    if closed:
-        mans = [from_trimesh(m) for m in closed]
-        bad = [p.name for p, m in zip([p for p in read.parts if p.closed], mans)
-               if str(m.status()).removeprefix("Error.") != "NoError" or m.is_empty()]
+    if named:
+        merged, bad = union_closed([p.trimesh() for p in named])
         if bad:
-            read.notes.append(f"тела не слиты булевой ({', '.join(bad[:5])}): сетка не "
-                              f"многообразна — приложены как есть")
-            meshes += closed
-        else:
-            body = mans[0] if len(mans) == 1 else Manifold.batch_boolean(mans, OpType.Add)
-            meshes.append(to_trimesh(body))
+            read.notes.append(f"тела не слиты булевой ({', '.join(named[i].name for i in bad[:5])})"
+                              f": сетка не многообразна — приложены как есть")
+        meshes += merged
     meshes += loose
     return meshes[0] if len(meshes) == 1 else trimesh.util.concatenate(meshes)
 
