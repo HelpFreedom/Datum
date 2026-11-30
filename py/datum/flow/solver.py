@@ -534,6 +534,9 @@ def solve(p: Problem, *, max_steps: int = 200_000, time_limit: float = 600.0,
         notes.append(f"не сошлось: изменение T {last['dT']:.1e}, U {last['dU']:.1e} "
                      f"(допуск {tol:g}), небаланс тепла {last['balance']:.1%} "
                      f"(допуск {balance_tol:.0%})")
+        if len(history) >= window:
+            notes.append(_window_note(history[-window:], max(last["t_air_max"] - p.t_ref,
+                                                             1e-12), q_src))
     return Solution(T=T, U=U, solid=p.solid, h=h, status=status, steps=step,
                     pseudo_time=t, seconds=time.perf_counter() - started,
                     history=history, heat={"source": q_src, **faces}, notes=notes)
@@ -555,8 +558,22 @@ def _quiet(rows: list, span: float, balance_tol: float, spread_tol: float,
         return False
     if not q_src:
         return True
+    # Тепло — по среднему за окно и с допуском втрое шире стационарного:
+    # у дышащей струи мгновенный небаланс гуляет на ±10 %, и среднее по
+    # тридцати отсчётам не точнее нескольких процентов. Итог — в заметках.
     net = abs(sum(r["net"] for r in rows) / len(rows))
-    return net / abs(q_src) < balance_tol
+    return net / abs(q_src) < 3 * balance_tol
+
+
+def _window_note(rows: list, span: float, q_src: float) -> str:
+    """Почему не вышло даже среднее: размахи и средний небаланс за окно."""
+    hot = [r["t_air_max"] for r in rows]
+    avg = [r["t_air_mean"] for r in rows]
+    net = sum(r["net"] for r in rows) / len(rows)
+    return (f"за последние {len(rows)} проверок: размах наибольшей температуры воздуха "
+            f"{(max(hot) - min(hot)) / span:.1%} перегрева, средней "
+            f"{(max(avg) - min(avg)) / span:.1%}, средний небаланс тепла "
+            f"{net / abs(q_src) if q_src else 0.0:+.1%}")
 
 
 def rayleigh(gbeta: float, dt: float, length: float, nu: float, alpha: float) -> float:
