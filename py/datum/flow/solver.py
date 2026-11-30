@@ -493,7 +493,7 @@ def solve(p: Problem, *, max_steps: int = 200_000, time_limit: float = 600.0,
             history.append({"step": step, "t": t, "dT": rT, "dU": ru, "balance": balance,
                             "umax": umax, "tmax": float(T.max()),
                             "t_air_max": float(tf.max()), "t_air_mean": float(tf.mean()),
-                            "net": q_src - out})
+                            "net": q_src - out, "faces": faces})
             if progress is not None:
                 progress(history[-1])
             T_prev, U_prev, since = T.copy(), [None if x is None else x.copy() for x in U], 0.0
@@ -521,6 +521,12 @@ def solve(p: Problem, *, max_steps: int = 200_000, time_limit: float = 600.0,
                         f"средней {min(avg):.2f}…{max(avg):.2f}")
                     T = mean["T"] / mean["n"]
                     U = [None if x is None else x / mean["n"] for x in mean["U"]]
+                    # Тепло — среднее МГНОВЕННЫХ потоков, а не поток по среднему
+                    # полю: перенос струёй нелинеен (⟨w·T⟩ ≠ ⟨w⟩·⟨T⟩), и по
+                    # среднему полю выход вверх занижался вчетверо (замерено на
+                    # примере корпуса: 0.11 Вт из 0.5).
+                    mean_faces = {f: sum(r["faces"].get(f, 0.0) for r in tail) / len(tail)
+                                  for f in tail[-1]["faces"]}
                     break
                 mean = None                     # снова раскачалось — ждём заново
             if time.perf_counter() - started > time_limit:
@@ -529,6 +535,8 @@ def solve(p: Problem, *, max_steps: int = 200_000, time_limit: float = 600.0,
     else:
         notes.append(f"исчерпан предел шагов {max_steps}")
     _, faces = _heat(g, U, T, want_faces=True)
+    if status == "averaged":
+        faces = mean_faces
     if status == "unconverged" and history:
         last = history[-1]
         notes.append(f"не сошлось: изменение T {last['dT']:.1e}, U {last['dU']:.1e} "
