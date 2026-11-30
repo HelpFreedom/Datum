@@ -146,8 +146,10 @@ def run_claude(case: Case, model: str, workdir: Path) -> Run:
     if claude is None:
         return Run(error="claude не найден")
     env = dict(os.environ)
-    proxy = env.get("DATUM_PROXY", "http://127.0.0.1:10808")   # как у встроенного агента
-    env.update(HTTPS_PROXY=proxy, HTTP_PROXY=proxy, NO_PROXY="127.0.0.1,localhost,::1")
+    proxy = env.get("DATUM_PROXY", "").strip()   # как у встроенного агента
+    env["NO_PROXY"] = "127.0.0.1,localhost,::1"
+    if proxy:
+        env.update(HTTPS_PROXY=proxy, HTTP_PROXY=proxy)
     for name in list(env):                     # не наследовать чужую сессию Claude Code
         if name.startswith("CLAUDE_CODE_") or name == "CLAUDECODE":
             del env[name]

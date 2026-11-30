@@ -44,7 +44,7 @@ module.exports = async function run({ win }) {
         name === 'CLAUDE_PID' || name === 'CLAUDE_EFFORT' ||
         name === 'CLAUDE_BRIDGE_SESSION') delete env[name];
   }
-  env.HTTP_PROXY = env.HTTPS_PROXY = 'http://127.0.0.1:10808';
+  if (process.env.DATUM_PROXY) env.HTTP_PROXY = env.HTTPS_PROXY = process.env.DATUM_PROXY;
   env.NO_PROXY = '127.0.0.1,localhost,::1';
 
   console.log('запускаю агента…');

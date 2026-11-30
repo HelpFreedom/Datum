@@ -16,8 +16,8 @@
    Лицензия и скрипт установки говорят о происхождении пакета, а это — о его
    состоянии сегодня; одно другого не заменяет.
 
-Уязвимости требуют сети, и она здесь ходит через прокси. Адрес берётся из
-DATUM_PROXY (то же имя, что у оболочки), по умолчанию http://127.0.0.1:10808.
+Уязвимости требуют сети. Прокси — только если задан DATUM_PROXY (то же имя,
+что у оболочки, напр. http://127.0.0.1:10808); без него — напрямую.
 Недоступность сети НЕ роняет опись, но и не выдаётся за успех. Коды возврата:
 0 — чисто и полно, 1 — есть находки, 2 — отчёт неполон (что-то не проверено).
 Молчаливое «уязвимостей нет» из-за оборванной сети было бы хуже любого
@@ -161,10 +161,12 @@ def bundled_native() -> list[str]:
 
 def _proxy_env() -> dict:
     """Окружение для сетевых проверок: прокси наружу, петля — напрямую."""
-    proxy = os.environ.get("DATUM_PROXY", "http://127.0.0.1:10808")
-    return {**os.environ, "HTTP_PROXY": proxy, "HTTPS_PROXY": proxy,
-            "http_proxy": proxy, "https_proxy": proxy,
-            "NO_PROXY": "127.0.0.1,localhost,::1"}
+    proxy = os.environ.get("DATUM_PROXY", "").strip()
+    env = {**os.environ, "NO_PROXY": "127.0.0.1,localhost,::1"}
+    if proxy:
+        env.update(HTTP_PROXY=proxy, HTTPS_PROXY=proxy,
+                   http_proxy=proxy, https_proxy=proxy)
+    return env
 
 
 def _почему(code: int, err: str, программа: str) -> str:

@@ -151,20 +151,19 @@ export class Agent {
       return launch;
     }
 
-    // Прокси: требование пользователя — встроенный claude ходит через
-    // 127.0.0.1:10808. Замер показал, что порт принимает и HTTP, и SOCKS5, но
-    // Node понимает только HTTP-форму.
+    // Прокси — только по явному DATUM_PROXY (HTTP-форма, напр.
+    // http://127.0.0.1:10808: Node не понимает SOCKS). Без него — напрямую:
+    // зашитый адрес мёртвого прокси ронял все внешние запросы ECONNREFUSED.
     //
     // NO_PROXY обязателен: без него MCP-клиент пошёл бы к НАШЕМУ ЖЕ бэкенду
-    // через прокси, и ничего бы не работало.
-    const proxy = process.env.DATUM_PROXY ?? "http://127.0.0.1:10808";
+    // через прокси (в т.ч. унаследованный системный), и ничего бы не работало.
+    const proxy = (process.env.DATUM_PROXY ?? "").trim();
     const env: Record<string, string> = {
       ...(process.env as Record<string, string>),
       TERM: "xterm-256color",
-      HTTP_PROXY: proxy,
-      HTTPS_PROXY: proxy,
-      http_proxy: proxy,
-      https_proxy: proxy,
+      ...(proxy
+        ? { HTTP_PROXY: proxy, HTTPS_PROXY: proxy, http_proxy: proxy, https_proxy: proxy }
+        : {}),
       NO_PROXY: "127.0.0.1,localhost,::1",
       no_proxy: "127.0.0.1,localhost,::1",
     };
