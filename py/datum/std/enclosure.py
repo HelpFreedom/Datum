@@ -979,8 +979,20 @@ class Enclosure:
                         "крышка снимается вверх без задеваний" if ok else f"крышка {where}",
                         worst, unit="мм³", op="<=", threshold=max_vol)]
 
-    def thermal(self, limit: float = 20.0) -> list:
-        """Нагрев воздуха в корпусе — через `datum.checks.thermal.enclosure_thermal`."""
+    def thermal(self, limit: float, *, ambient: float = 25.0, **kw) -> list:
+        """Нагрев воздуха в корпусе — через `datum.checks.thermal.enclosure_thermal`.
+
+        `limit` — допустимая температура ВОЗДУХА внутри, °C (не перегрев): у
+        каждого изделия своя, поэтому без умолчания. Прочее (`wall`,
+        `conductivity`, `h_out`…) уходит в расчёт как есть.
+
+        Тяга идёт только между щелями на РАЗНОЙ высоте. Если все щели на одном
+        уровне (только в крышке), расчёт считает корпус закрытым и говорит об
+        этом: обмен через одну решётку есть, но формула тяги его не описывает,
+        а занижать нагрев молча нельзя.
+        """
+        import dataclasses
+
         power = sum(c.watts for c in self.board.components)
         try:
             from datum.checks.thermal import enclosure_thermal
@@ -988,13 +1000,22 @@ class Enclosure:
             return [self._r("тепло", "Нагрев в корпусе", True,
                             "тепловой расчёт недоступен: нет datum.checks.thermal.enclosure_thermal",
                             status="skip")]
-        res = enclosure_thermal(power=power, area=self.outer_area_mm2,
-                                vent_area=self.vent_area_mm2, vent_height=self.vent_height,
-                                limit=limit)
-        return list(res) if isinstance(res, (list, tuple)) else [res]
+        vent_area, vent_h, note = self.vent_area_mm2, self.vent_height, ""
+        if vent_area > 0 and vent_h <= 0:
+            note = (f"; щели {vent_area:.0f} мм² все на одной высоте — тяги нет, они не "
+                    f"учтены (оценка с запасом). Добавьте низкие щели в стенках на вход")
+            vent_area = 0.0
+        kw.setdefault("wall", self.wall)
+        res = enclosure_thermal(power=power, area=self.outer_area_mm2, vent_area=vent_area,
+                                vent_height=vent_h if vent_area > 0 else 0.0,
+                                limit=limit, ambient=ambient, **kw)
+        if note:
+            res = dataclasses.replace(res, message=res.message.rstrip(".") + note)
+        return [res]
 
-    def checks(self, P=None, *, min_clear: float = 0.5, thermal: bool = False) -> list:
+    def checks(self, P=None, *, min_clear: float = 0.5, thermal: float | None = None) -> list:
         """Все проверки корпуса одним списком — для `checks/custom.py`."""
         out = self.check_clearance(min_clear) + self.check_ports() + self.check_bosses() \
             + self.check_lift()
-        return out + (self.thermal() if thermal else [])
+        # thermal — предел температуры воздуха внутри, °C; None — без теплового расчёта.
+        return out + (self.thermal(thermal) if thermal is not None else [])

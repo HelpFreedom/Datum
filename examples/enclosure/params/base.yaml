@@ -17,6 +17,7 @@ H_J1:  {value: 3.26, unit: mm, provenance: standard, ref: "гнездо USB Type
 H_U1:  {value: 2.0, unit: mm, provenance: assumed, range: [1.0, 2.5], measure_hint: "штангенциркулем над платой", reason: "QFN с радиатором: паспорт 1.0 + радиатор, замерить"}
 H_L1:  {value: 4.0, unit: mm, provenance: assumed, range: [3.0, 4.5], measure_hint: "по паспорту выбранного дросселя", reason: "дроссель 6×6, паспорт серии — до 4 мм"}
 H_C1:  {value: 1.0, unit: mm, provenance: assumed, range: [0.6, 1.3], measure_hint: "по паспорту конденсатора", reason: "керамика 0805 снизу, паспорт ≤ 1.0"}
+T_AIR_MAX: {value: 50, unit: °C, provenance: chosen, reason: "воздух внутри: U1 допускает 85 °C, собственный перегрев кристалла над воздухом ~20 К, остальное — запас"}
 W_U1:  {value: 0.5, unit: W, provenance: assumed, range: [0.2, 1.0], measure_hint: "ток потребления × напряжение под нагрузкой", reason: "рассеяние U1 при полной нагрузке, оценка"}
 
 # Корпус

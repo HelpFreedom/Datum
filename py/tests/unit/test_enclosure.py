@@ -237,7 +237,7 @@ def test_kicad_components_rotation_side_and_fallback():
     assert (u2.x0, u2.y0, u2.x1, u2.y1) == pytest.approx((42, 9, 48, 21))
     j1 = c["J1"]                                    # выступает за край на 0.6
     assert (j1.x0, j1.y0, j1.x1, j1.y1) == pytest.approx((-0.6, 15.3, 7.4, 24.7))
-    assert j1.model.endswith("USB_C_Receptacle_GCT_USB4105-xx-A_16P.wrl")
+    assert j1.model.endswith("USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal.wrl")
     assert c["C1"].side == "bottom" and c["C1"].height == 1.0
     assert c["D1"].source == "pads" and c["U1"].source == "courtyard"
 
@@ -280,6 +280,21 @@ def test_thin_boss_wall_fails_the_boss_check():
     assert {r.id for r in bad} == {"корпус.стойки.стенка", "корпус.колонны.стенка"}
 
 
-def test_thermal_is_skipped_or_delegated():
-    r = _enc().thermal()
-    assert r and all(x.status in ("pass", "fail", "warn", "skip") for x in r)
+def test_thermal_is_delegated_with_air_limit():
+    r = _enc().thermal(60.0)
+    assert len(r) == 1 and r[0].status in ("pass", "fail", "warn")
+    assert r[0].unit == "°C" and r[0].threshold == 60.0
+
+
+def test_lid_only_vents_are_not_counted_as_draft():
+    """Щели только в крышке — на одной высоте: тяги нет, и расчёт так и говорит."""
+    e = _enc().vents("lid")
+    assert e.vent_area_mm2 > 0 and e.vent_height == 0
+    r = e.thermal(60.0)[0]
+    assert "тяги нет" in r.message
+
+
+def test_checks_include_thermal_only_when_a_limit_is_given():
+    e = _enc()
+    assert not any(x.unit == "°C" for x in e.checks())
+    assert any(x.unit == "°C" for x in e.checks(thermal=60.0))
