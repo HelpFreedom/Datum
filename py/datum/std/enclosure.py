@@ -540,17 +540,15 @@ class Enclosure:
 
     @property
     def column_offset(self) -> float:
-        """Центр колонны от внутренних граней стенок.
+        """Центр колонны от внутренних граней стенок: колонна касается наружных.
 
-        Колонна касается наружных граней (цековка снизу не ближе MIN_WALL к
-        ним), а у `below` ещё и вставка в бобышке крышки должна быть окружена
-        MIN_WALL пластика внутри полости — бобышка не заходит в стенку
-        основания, она сидит в полости с зазором `fit`.
+        У `below` верх угла основания (на высоту бобышки) вырезан, и бобышка
+        крышки занимает угол целиком, вместе со стенкой: снаружи угол сплошной,
+        а вставка окружена пластиком на всю ширину колонны. Иначе бобышке
+        пришлось бы сидеть в полости, и колонны съели бы ещё полтора миллиметра
+        с каждой стороны платы.
         """
-        c = max(self.column_d / 2 - self.wall, 0.0)
-        if self.lid_screws == "below":
-            c = max(c, self.lid_f.hole_d / 2 + MIN_WALL + self.fit)
-        return c
+        return max(self.column_d / 2 - self.wall, 0.0)
 
     @property
     def column_reach(self) -> float:
@@ -760,7 +758,14 @@ class Enclosure:
         ox, oy = self.origin
         f = self.board_f
         outline = self._outline()
-        body = [cup(outline, 0.0, self.z_lid, self.wall, self.floor)]
+        shell = cup(outline, 0.0, self.z_lid, self.wall, self.floor)
+        if self.lid_screws == "below":
+            # Угол над колонной — место бобышки крышки (с посадочным зазором).
+            hb = self.lid_boss_h
+            shell = diff(shell, [extrude(s.buffer(self.fit).intersection(outline.buffer(1.0)),
+                                         self.z_lid - hb, self.z_lid + 1.0)
+                                 for s in self._column_shapes()])
+        body = [shell]
         cuts: list[Solid] = []
         boss_d = f.hole_d + 2 * MIN_WALL
         for h in self.board.holes:
@@ -804,7 +809,7 @@ class Enclosure:
         for shape, (x, y) in zip(cols, self._column_centres()):
             if self.lid_screws == "below":
                 hb = self.lid_boss_h
-                body.append(extrude(shape.intersection(sbox(-a, -b, a, b)), zl - hb, zl + _EPS))
+                body.append(extrude(shape.intersection(self._outline()), zl - hb, zl + _EPS))
                 cuts.append(cyl_z(lf.hole_d, zl - hb - 1.0, zl - hb + lf.depth, x, y, n=32))
             else:
                 cuts.append(cyl_z(lf.clear_d, zl - 1.0, zl + self.lid_t + 1.0, x, y, n=32))
