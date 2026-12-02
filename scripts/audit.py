@@ -16,8 +16,8 @@
    Лицензия и скрипт установки говорят о происхождении пакета, а это — о его
    состоянии сегодня; одно другого не заменяет.
 
-Уязвимости требуют сети, и она здесь ходит через прокси. Адрес берётся из
-DATUM_PROXY (то же имя, что у оболочки), по умолчанию http://127.0.0.1:10808.
+Уязвимости требуют сети. Подключение определяется переменными окружения,
+явный DATUM_PROXY имеет приоритет.
 Недоступность сети НЕ роняет опись, но и не выдаётся за успех. Коды возврата:
 0 — чисто и полно, 1 — есть находки, 2 — отчёт неполон (что-то не проверено).
 Молчаливое «уязвимостей нет» из-за оборванной сети было бы хуже любого
@@ -27,13 +27,14 @@ DATUM_PROXY (то же имя, что у оболочки), по умолчан�
 from __future__ import annotations
 
 import json
-import os
 import pathlib
 import re
 import subprocess
 import sys
 from collections import Counter
 from importlib import metadata
+
+from proxy_env import proxy_environment
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -159,14 +160,6 @@ def bundled_native() -> list[str]:
     return found
 
 
-def _proxy_env() -> dict:
-    """Окружение для сетевых проверок: прокси наружу, петля — напрямую."""
-    proxy = os.environ.get("DATUM_PROXY", "http://127.0.0.1:10808")
-    return {**os.environ, "HTTP_PROXY": proxy, "HTTPS_PROXY": proxy,
-            "http_proxy": proxy, "https_proxy": proxy,
-            "NO_PROXY": "127.0.0.1,localhost,::1"}
-
-
 def _почему(code: int, err: str, программа: str) -> str:
     """Внятная причина неудачи. Пустой строки тут быть не должно: «НЕ ПРОВЕРЕНО — »
     без объяснения — это ровно то молчание, от которого раздел и заводился."""
@@ -176,7 +169,7 @@ def _почему(code: int, err: str, программа: str) -> str:
 
 def _run(cmd: list[str], timeout: int = 300) -> tuple[int, str, str]:
     try:
-        r = subprocess.run(cmd, cwd=ROOT, env=_proxy_env(), timeout=timeout,
+        r = subprocess.run(cmd, cwd=ROOT, env=proxy_environment(), timeout=timeout,
                            capture_output=True, text=True)
     except FileNotFoundError:
         return -1, "", f"нет программы {cmd[0]}"

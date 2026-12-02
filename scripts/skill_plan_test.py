@@ -30,6 +30,8 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from proxy_env import proxy_environment
+
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugin"
 REFERENCES = sorted(p.name for p in (PLUGIN / "skills" / "datum" / "references").glob("*.md"))
@@ -145,9 +147,7 @@ def run_claude(case: Case, model: str, workdir: Path) -> Run:
     claude = shutil.which("claude")
     if claude is None:
         return Run(error="claude не найден")
-    env = dict(os.environ)
-    proxy = env.get("DATUM_PROXY", "http://127.0.0.1:10808")   # как у встроенного агента
-    env.update(HTTPS_PROXY=proxy, HTTP_PROXY=proxy, NO_PROXY="127.0.0.1,localhost,::1")
+    env = proxy_environment()
     for name in list(env):                     # не наследовать чужую сессию Claude Code
         if name.startswith("CLAUDE_CODE_") or name == "CLAUDECODE":
             del env[name]

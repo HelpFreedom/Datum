@@ -10,15 +10,12 @@ import { useEffect, useState } from "react";
 
 import { useDoc } from "../store/doc";
 import { type AgentState, useUi } from "../store/ui";
+import { agentBridge } from "../transport/agent";
 import { chooseProject, onOpenError } from "./commands";
 import { contextLabel } from "./context";
 
 /** Как часто спрашивается размер контекста идущего агента. */
 const CONTEXT_POLL_MS = 15_000;
-
-type AgentContext = () => Promise<{ tokens: number; at: number } | null>;
-const agentContext = (): AgentContext | undefined =>
-  (window as unknown as { datum?: { agent?: { context?: AgentContext } } }).datum?.agent?.context;
 
 const AGENT: Record<AgentState, { text: string; tone: string }> = {
   idle: { text: "не запущен", tone: "dim" },
@@ -46,7 +43,7 @@ export function StatusBar() {
   // журнала его сессии; нет его — строки просто нет.
   const [context, setContext] = useState<number | null>(null);
   useEffect(() => {
-    const ask = agentContext();
+    const ask = agentBridge()?.context;
     if (agent !== "running" || !ask) {
       setContext(null);
       return undefined;
@@ -73,7 +70,7 @@ export function StatusBar() {
 
   return (
     <footer className="status">
-      <button className="status-item" title="Системный claude в окне проекта" onClick={askAgent}>
+      <button className="status-item" title="Терминал агента проекта" onClick={askAgent}>
         <span className={`led ${state.tone}`} /> Агент
         <span className="status-dim">{state.text}</span>
       </button>

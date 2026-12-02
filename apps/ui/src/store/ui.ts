@@ -11,6 +11,7 @@
  * инструмента нет.
  */
 import { create } from "zustand";
+import type { AgentKind } from "../../../shell/src/main/agent-settings";
 
 import { DOCK_DEFAULT, DOCK_MIN, PANEL_MIN } from "../chrome/layout";
 import type { Tool } from "../viewport/measure";
@@ -56,6 +57,7 @@ interface UiState {
   /** Сколько раз просили запустить агента: терминал ловит рост и стартует. */
   agentAsk: number;
   agent: AgentState;
+  defaultAgent: AgentKind;
 
   tool: Tool;
   plane: PlaneName | null;
@@ -104,6 +106,7 @@ interface UiState {
   savedLayout: () => SavedLayout;
   askAgent: () => void;
   setAgent: (state: AgentState) => void;
+  setDefaultAgent: (kind: AgentKind) => void;
   /** Всё, кроме вьюпорта, — убрать; повторно — вернуть как было. */
   toggleFocus: () => void;
 
@@ -144,6 +147,7 @@ export const useUi = create<UiState>((set, get) => ({
   rightWidth: null,
   agentAsk: 0,
   agent: "idle",
+  defaultAgent: "claude",
 
   tool: "none",
   plane: null,
@@ -188,6 +192,7 @@ export const useUi = create<UiState>((set, get) => ({
   },
   askAgent: () => set((s) => ({ dock: "agent", dockOpen: true, agentAsk: s.agentAsk + 1 })),
   setAgent: (agent) => set({ agent }),
+  setDefaultAgent: (defaultAgent) => set({ defaultAgent }),
   toggleFocus: () => {
     const s = get();
     const focused = !s.leftOpen && !s.rightOpen && !s.dockOpen;

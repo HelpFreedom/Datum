@@ -11,11 +11,12 @@
  * гасится. Прежде оболочка перезапускалась целиком, и окно на секунду
  * пропадало с экрана.
  */
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, type IpcMainInvokeEvent } from "electron";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { Agent } from "./agent";
+import { Agent, AGENT_LABELS } from "./agent";
+import { loadAgentSettings, saveAgentSettings } from "./agent-settings";
 import { ARCHIVE_SUFFIX, archiveFromArgv, unpackArchive } from "./archive";
 import { Backend, type Handshake } from "./backend";
 import { contextSize } from "./context";
@@ -113,7 +114,7 @@ ipcMain.handle("datum:open-archive", async () => {
  * Открыть проект в том же окне. Порядок важен: сначала НОВЫЙ сервер (не
  * поднялся — прежний проект на месте), потом охрана сессии на его
  * происхождение, загрузка окна с него — и только после этого прежний сервер
- * гасится. `claude` останавливается: он работал в каталоге прежнего проекта и
+ * гасится. Агент останавливается: он работал в каталоге прежнего проекта и
  * говорил с прежним сервером; снова он запускается по просьбе, как и при
  * открытии окна.
  */
@@ -135,7 +136,7 @@ async function switchProject(
     watchBackend(next);
     // Картинка для списка проектов — пока окно ещё показывает прежний.
     if (!keepAgent) await saveThumb();
-    // Тот же проект после гибели сервера — `claude` остаётся: его MCP-клиент
+    // Тот же проект после гибели сервера — агент остаётся: его MCP-клиент
     // выбирает сервер на каждый вызов и найдёт новый по объявлению проекта.
     if (!keepAgent) agent.stop();
     const previous = backend;
@@ -353,24 +354,44 @@ ipcMain.handle("datum:layout:load", () => loadLayout());
 ipcMain.on("datum:layout:save", (_event, data: unknown) => saveLayout(data));
 
 // ------------------------------------------------------------- терминал
-// Мост до системного `claude`. Поверхность узкая нарочно: окно исполняет код,
+// Мост до системного агента. Поверхность узкая нарочно: окно исполняет код,
 // собранный из исходников проекта, и чем меньше ему доступно, тем меньше цена
 // ошибки в нём.
-ipcMain.handle("datum:agent:start", (_event, size: { cols: number; rows: number }) => {
-  if (!handshake) return { ok: false, error: "сервер ещё не готов" };
+function isDatumWindow(event: IpcMainInvokeEvent): boolean {
+  const frame = event.senderFrame;
+  return Boolean(frame && win && !win.isDestroyed() && event.sender === win.webContents &&
+    frame === win.webContents.mainFrame && frame.url.startsWith(`${origin}/`));
+}
+
+ipcMain.handle("datum:agent:settings", (event) => {
+  if (!isDatumWindow(event)) throw new Error("Настройки доступны только в окне Datum.");
+  return loadAgentSettings();
+});
+ipcMain.handle("datum:agent:save-settings", (event, data: unknown) => {
+  if (!isDatumWindow(event)) return { ok: false, error: "Настройки доступны только в окне Datum." };
+  return saveAgentSettings(data);
+});
+ipcMain.handle("datum:agent:start", (event, size?: { cols: number; rows: number; attachOnly?: boolean }) => {
+  if (!isDatumWindow(event) || !handshake) return { ok: false, error: "Сервер ещё не готов." };
+  if (!size || !Number.isInteger(size.cols) || !Number.isInteger(size.rows) ||
+      size.cols < 1 || size.cols > 1000 || size.rows < 1 || size.rows > 1000) {
+    return { ok: false, error: "Недопустимый размер терминала." };
+  }
   return agent.start(
     { port: handshake.port, token: handshake.token, project: handshake.project },
     size,
     (chunk) => win?.webContents.send("datum:agent:data", chunk),
     (code) => win?.webContents.send("datum:agent:exit", code),
+    loadAgentSettings(),
+    size.attachOnly === true,
   );
 });
-ipcMain.handle("datum:agent:status", () => ({ running: agent.running }));
+ipcMain.handle("datum:agent:status", () => ({ running: agent.running, kind: agent.kind }));
 // Сколько контекста занято у идущего `claude` — число для строки состояния
 // (из журнала его сессии; текст разговора окну не отдаётся). Минута запаса на
 // расхождение часов записи: журнал, не тронутый с запуска, — прошлая сессия.
 ipcMain.handle("datum:agent:context", () => {
-  if (!agent.running || !handshake) return null;
+  if (agent.kind !== "claude" || !handshake) return null;
   return contextSize(handshake.project, agent.startedAt - 60_000);
 });
 ipcMain.on("datum:agent:write", (_event, data: string) => agent.write(data));
@@ -419,7 +440,7 @@ async function createWindow(): Promise<void> {
     console.log(`  окно [${level}] ${text}`);
   });
   // Процесс отрисовки убит (чаще всего — нехваткой памяти): окно
-  // перезагружается само. Сервер проекта и claude живут в этом процессе и
+  // перезагружается само. Сервер проекта и агент живут в этом процессе и
   // его потомках, так что страница подключается к ним же — проект, агент и
   // его разговор на месте. Падает снова и снова — не крутимся, а говорим.
   win.webContents.on("render-process-gone", (_e, details) => {
@@ -432,7 +453,7 @@ async function createWindow(): Promise<void> {
       fatal("Окно падает раз за разом",
         `процесс отрисовки убит ${crashes.length} раза за ${CRASH_WINDOW_MS / 60_000} мин ` +
         `(${details.reason}). Проект и разговор агента сохранены на диске: откройте ` +
-        `проект снова, а в Claude Code — /resume.`);
+        `проект снова и возобновите сеанс агента.`);
       return;
     }
     setTimeout(() => {
@@ -475,7 +496,7 @@ async function createWindow(): Promise<void> {
   }
 
   // Крестик окна при работающем агенте — с вопросом: закрытие останавливает
-  // `claude` посреди работы (разговор потом возвращается через /resume, а
+  // его посреди работы (разговор потом можно возобновить, а
   // начатое им действие — нет). Закрытие самого приложения (сигнал, сценарий)
   // не спрашивает: там ждать ответа некому.
   win.on("close", (event) => {
@@ -484,9 +505,8 @@ async function createWindow(): Promise<void> {
     const answer = dialog.showMessageBoxSync(win, {
       type: "question",
       title: "Datum",
-      message: "Claude Code ещё работает",
-      detail: "Закрытие окна остановит его. Проект останется на диске, разговор " +
-        "можно будет продолжить командой /resume.",
+      message: `${agent.kind ? AGENT_LABELS[agent.kind] : "Агент"} ещё работает`,
+      detail: "Закрытие окна остановит агента. Проект останется на диске, разговор можно будет возобновить.",
       buttons: ["Закрыть и остановить", "Остаться"],
       defaultId: 1,
       cancelId: 1,

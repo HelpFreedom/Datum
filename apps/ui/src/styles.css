@@ -1329,6 +1329,20 @@ button.status-item:hover:not(:disabled) + .status-item,
 }
 .modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .modal-head h3 { margin: 0; font-size: 15px; color: var(--bright); }
+.agent-settings { color: var(--text); }
+.agent-settings::backdrop { background: rgba(3, 5, 9, 0.72); }
+.agent-settings form, .agent-settings label { display: grid; gap: 8px; }
+.agent-settings form { gap: 14px; }
+.agent-settings input, .agent-settings select {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--dock);
+  color: var(--text);
+  font: inherit;
+}
+.agent-settings-actions { display: flex; justify-content: flex-end; }
 /* ---------------------------------------------------------- проекты */
 .modal.projects { width: min(720px, calc(100% - 40px)); }
 .projects-list { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 12px; }

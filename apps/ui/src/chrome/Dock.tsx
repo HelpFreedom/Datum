@@ -5,17 +5,19 @@
  * переразмечается сам (его `ResizeObserver`), а свёрнутая панель терминал не
  * убивает — только прячет.
  */
-import { ChevronDown, ListTree, SquareTerminal } from "lucide-react";
+import { ChevronDown, ListTree, Settings2, SquareTerminal } from "lucide-react";
+import { useState } from "react";
 import { Fault } from "../fault";
 import { Log } from "../panels/Log";
 import { TerminalPanel } from "../panels/Terminal";
 import { useDoc } from "../store/doc";
 import { type DockTab, useUi } from "../store/ui";
+import { AgentSettingsDialog } from "./AgentSettingsDialog";
 import { Grip } from "./Grip";
 import { DOCK_DEFAULT } from "./layout";
 
 const TABS: { key: DockTab; label: string; Icon: typeof ListTree }[] = [
-  { key: "agent", label: "Claude Code", Icon: SquareTerminal },
+  { key: "agent", label: "Агент", Icon: SquareTerminal },
   { key: "log", label: "Лента", Icon: ListTree },
 ];
 
@@ -24,6 +26,7 @@ export function Dock() {
   const open = useUi((s) => s.dockOpen);
   const { showDock, toggleDock, setDockHeight } = useUi.getState();
   const running = useDoc((s) => s.jobs.filter((j) => j.status === "running").length);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   return (
     <section className="dock panel" style={{ display: open ? "flex" : "none" }} aria-label="Нижняя панель">
@@ -44,6 +47,14 @@ export function Dock() {
           ))}
         </div>
         <div className="panel-actions">
+          {tab === "agent" && (
+            <button
+              className="icon-button small" title="Настройки агента" aria-label="Настройки агента"
+              aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}
+            >
+              <Settings2 size={16} />
+            </button>
+          )}
           <button className="icon-button small" title="Свернуть (`)" aria-label="Свернуть" onClick={toggleDock}>
             <ChevronDown size={16} />
           </button>
@@ -61,6 +72,7 @@ export function Dock() {
           </div>
         )}
       </div>
+      {settingsOpen && <AgentSettingsDialog onClose={() => setSettingsOpen(false)} />}
     </section>
   );
 }

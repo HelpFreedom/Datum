@@ -50,7 +50,13 @@ ui: build
 	rm -rf $(SCRATCH)/latch-show && cp -r examples/latch $(SCRATCH)/latch-show && rm -rf $(SCRATCH)/latch-show/.datum
 	DATUM_SCENARIO=scripts/ui/show.cjs DATUM_OUT=$(SCRATCH)/show.png npm start -- $(SCRATCH)/latch-show
 	rm -rf $(SCRATCH)/claude-config
-	CLAUDE_CONFIG_DIR=$(SCRATCH)/claude-config DATUM_CLAUDE=$(CURDIR)/scripts/ui/fake-claude.sh DATUM_SCENARIO=scripts/ui/crash.cjs npm start -- examples/latch
+	XDG_CONFIG_HOME=$(SCRATCH)/claude-window-config CLAUDE_CONFIG_DIR=$(SCRATCH)/claude-config \
+		DATUM_CLAUDE=$(CURDIR)/scripts/ui/fake-claude.sh DATUM_SCENARIO=scripts/ui/crash.cjs npm start -- examples/latch
+	agent_test=$$(mktemp -d "$(SCRATCH)/agent.XXXXXX") && \
+		cp -r examples/latch "$$agent_test/latch" && rm -rf "$$agent_test/latch/.datum" && \
+		XDG_CONFIG_HOME="$$agent_test/config" DATUM_CODEX="$(CURDIR)/scripts/ui/fake-codex" \
+		DATUM_CLAUDE="$(CURDIR)/scripts/ui/fake-claude.sh" DATUM_SCENARIO=scripts/ui/agent-settings.cjs \
+		npm start -- "$$agent_test/latch"
 	rm -rf $(SCRATCH)/latch-death && cp -r examples/latch $(SCRATCH)/latch-death && rm -rf $(SCRATCH)/latch-death/.datum
 	DATUM_SCENARIO=scripts/ui/server_death.cjs npm start -- $(SCRATCH)/latch-death
 	rm -rf $(SCRATCH)/projects && mkdir -p $(SCRATCH)/projects/datum/untitled

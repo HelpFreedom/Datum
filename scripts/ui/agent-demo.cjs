@@ -10,6 +10,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { proxyEnvironment } = require('../../apps/shell/dist/main/agent-settings.js');
 
 const sleep = (t) => new Promise((r) => setTimeout(r, t));
 
@@ -38,14 +39,12 @@ module.exports = async function run({ win }) {
     },
   }));
 
-  const env = { ...process.env };
+  const env = proxyEnvironment(null, process.env);
   for (const name of Object.keys(env)) {
     if (name.startsWith('CLAUDE_CODE_') || name === 'CLAUDECODE' ||
         name === 'CLAUDE_PID' || name === 'CLAUDE_EFFORT' ||
         name === 'CLAUDE_BRIDGE_SESSION') delete env[name];
   }
-  env.HTTP_PROXY = env.HTTPS_PROXY = 'http://127.0.0.1:10808';
-  env.NO_PROXY = '127.0.0.1,localhost,::1';
 
   console.log('запускаю агента…');
   await new Promise((resolve) => {

@@ -286,7 +286,7 @@ export function menus(): { label: string; items: MenuItem[] }[] {
         { heading: "Снизу" },
         // Пункт меню — такая же просьба, как кнопка в доке и «Агент» в строке
         // состояния: открывает вкладку И запускает claude, если он ещё не запущен.
-        { label: "Claude Code", onSelect: ui.askAgent },
+        { label: "Агент проекта", onSelect: ui.askAgent },
         { label: "Лента", onSelect: () => ui.showDock("log") },
       ],
     },

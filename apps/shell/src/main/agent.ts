@@ -1,19 +1,6 @@
 /**
- * Встроенный системный Claude Code.
- *
- * Datum НЕ ПИШЕТ своего агента. В окне — терминал, в котором запущен ваш
- * системный `claude`. Всё, что при нём, остаётся вашим и работает как обычно:
- * авторизация, выбор модели, настройки, навыки, плагины, хуки, slash-команды,
- * механизм разрешений, история сессий. Datum в это не вмешивается.
- *
- * Подключений два. Временный `--mcp-config`, указывающий на
- * `datum mcp --stdio`, и `--plugin-dir` с навыком Datum (`plugin.ts`) — где
- * бы ни лежал проект. Тот, увидев путь к файлу рукопожатия, становится тонким
- * клиентом РАБОТАЮЩЕГО сервера — поэтому всё, что агент делает, идёт тем же
- * путём, что кнопка в окне, и видно немедленно.
- *
- * Глобальные настройки MCP пользователя не трогаются: конфиг временный и лежит
- * в рантайм-каталоге.
+ * Терминал системного Claude Code или Codex. У каждого свой CLI, настройки
+ * и авторизация. Временный MCP подключается к серверу открытого проекта.
  */
 import { spawn as ptySpawn, type IPty } from "node-pty";
 import * as fs from "node:fs";
@@ -23,6 +10,10 @@ import * as path from "node:path";
 import { pythonExe } from "./paths";
 import { Backlog } from "./backlog";
 import { agentArgs } from "./plugin";
+import { proxyEnvironment, type AgentKind, type AgentSettings } from "./agent-settings";
+
+export const AGENT_LABELS: Record<AgentKind, string> = { claude: "Claude Code", codex: "Codex" };
+const MCP_ARGS = ["-m", "datum.cli", "mcp", "--stdio"];
 
 export interface AgentEndpoint {
   port: number;
@@ -30,39 +21,37 @@ export interface AgentEndpoint {
   project: string;
 }
 
-/** Куда класть временные файлы сеанса: как у Python-стороны. */
-function runtimeDir(): string {
-  const base = process.env.XDG_RUNTIME_DIR || os.tmpdir();
-  const dir = path.join(base, "datum");
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  return dir;
+function canExecute(file: string): boolean {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
 }
 
-/** Найти системный `claude`. Свой мы не носим и не подменяем. */
-export function findClaude(): string | null {
-  const explicit = process.env.DATUM_CLAUDE;
-  if (explicit && fs.existsSync(explicit)) return explicit;
+function findAgent(kind: AgentKind, variable: string): string | undefined {
+  const explicit = process.env[variable];
+  if (explicit) {
+    const file = path.resolve(explicit);
+    return canExecute(file) ? file : undefined;
+  }
   const candidates = [
-    path.join(os.homedir(), ".local", "bin", "claude"),
-    "/usr/local/bin/claude",
-    "/usr/bin/claude",
+    path.join(os.homedir(), ".local", "bin", kind),
+    ...(process.env.PATH ?? "").split(path.delimiter)
+      .filter((dir) => path.isAbsolute(dir)).map((dir) => path.join(dir, kind)),
+    `/usr/local/bin/${kind}`,
+    `/usr/bin/${kind}`,
   ];
-  for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  for (const dir of (process.env.PATH ?? "").split(":")) {
-    const candidate = path.join(dir, "claude");
-    if (dir && fs.existsSync(candidate)) return candidate;
-  }
-  return null;
+  return candidates.find(canExecute);
 }
 
-export type StartResult = { ok: true; backlog?: string } | { ok: false; error: string };
+export type StartResult = { ok: true; kind: AgentKind; backlog?: string } | { ok: false; error: string };
 
 export class Agent {
   private pty: IPty | null = null;
-  private files: string[] = [];
-  private dir = "";
+  private dir: string | null = null;
+  private provider: AgentKind | null = null;
   private readonly backlog = new Backlog();
   /** Когда запущен нынешний `claude`, мс; 0 — не запущен. */
   private started = 0;
@@ -71,31 +60,38 @@ export class Agent {
     return this.pty !== null;
   }
 
+  get kind(): AgentKind | null {
+    return this.provider;
+  }
+
   /** Время запуска идущего `claude` — чтобы не принять прошлую сессию за эту. */
   get startedAt(): number {
     return this.pty ? this.started : 0;
   }
 
   /**
-   * Файлы сеанса: рукопожатие для MCP-клиента и конфиг для `claude`.
-   *
-   * Токен кладётся в ФАЙЛ с правами 0600, а не в окружение: окружение видно в
-   * /proc/<pid>/environ любому процессу пользователя. В окружении — только
-   * путь.
+   * Рукопожатие с токеном лежит в файле 0600 внутри случайного каталога 0700.
+   * MCP-клиенту передаётся путь. Codex получает конфиг только на этот запуск.
    */
-  private prepare(endpoint: AgentEndpoint): string {
-    this.dir = runtimeDir();
-    const tag = `${process.pid}-${Date.now().toString(36)}`;
-
-    const handshake = path.join(this.dir, `agent-${tag}.json`);
+  private prepare(endpoint: AgentEndpoint, kind: AgentKind): ReturnType<typeof agentArgs> {
+    const base = process.env.XDG_RUNTIME_DIR || os.tmpdir();
+    this.dir = fs.mkdtempSync(path.join(base, "datum-agent-"));
+    const handshake = path.join(this.dir, "handshake.json");
     fs.writeFileSync(
       handshake,
       JSON.stringify({ port: endpoint.port, token: endpoint.token,
                        pid: process.pid, project: endpoint.project }),
-      { mode: 0o600 },
+      { mode: 0o600, flag: "wx" },
     );
-
-    const config = path.join(this.dir, `mcp-${tag}.json`);
+    if (kind === "codex") {
+      const tomlString = (value: string) => JSON.stringify(value).replace(/\x7f/g, "\\u007f");
+      const config = `mcp_servers.datum_window={command=${tomlString(pythonExe)},` +
+        `args=${JSON.stringify(MCP_ARGS)},env={DATUM_HANDSHAKE=${tomlString(handshake)}},` +
+        // Клиент должен переждать HTTP-таймаут Datum (TIMEOUT_S=1800).
+        "startup_timeout_sec=30,tool_timeout_sec=1860}";
+      return { ok: true, args: ["-c", config] };
+    }
+    const config = path.join(this.dir, "mcp.json");
     fs.writeFileSync(
       config,
       JSON.stringify(
@@ -103,7 +99,7 @@ export class Agent {
           mcpServers: {
             datum: {
               command: pythonExe,
-              args: ["-m", "datum.cli", "mcp", "--stdio"],
+              args: MCP_ARGS,
               env: { DATUM_HANDSHAKE: handshake },
             },
           },
@@ -111,11 +107,9 @@ export class Agent {
         null,
         2,
       ),
-      { mode: 0o600 },
+      { mode: 0o600, flag: "wx" },
     );
-
-    this.files = [handshake, config];
-    return config;
+    return agentArgs(config);
   }
 
   start(
@@ -123,52 +117,31 @@ export class Agent {
     size: { cols: number; rows: number },
     onData: (chunk: string) => void,
     onExit: (code: number) => void,
+    { kind, proxy }: AgentSettings,
+    attachOnly = false,
   ): StartResult {
     // Уже работает — окно перезагрузилось (упал процесс отрисовки): отдаём
     // хвост вывода, и страница показывает экран как был. Данные дальше идут
     // тем же каналом ПОСЛЕ этого ответа, так что хвост и поток не расходятся.
-    if (this.pty) {
+    if (this.pty && this.provider) {
       this.resize(size.cols, size.rows);
-      return { ok: true, backlog: this.backlog.text() };
+      return { ok: true, kind: this.provider, backlog: this.backlog.text() };
     }
-
-    const claude = findClaude();
-    if (!claude) {
+    if (attachOnly) return { ok: false, error: "Сеанс агента завершился." };
+    const variable = kind === "claude" ? "DATUM_CLAUDE" : "DATUM_CODEX";
+    const command = findAgent(kind, variable);
+    if (!command) {
       return {
         ok: false,
-        error:
-          "системный claude не найден. Datum не носит своего: поставьте Claude Code " +
-          "или укажите путь переменной DATUM_CLAUDE",
+        error: `${AGENT_LABELS[kind]} не найден. Установите CLI или укажите путь через ${variable}.`,
       };
     }
-
-    const config = this.prepare(endpoint);
-    const launch = agentArgs(config);
-    if (!launch.ok) {
-      // Файлы сеанса (рукопожатие с токеном) уже записаны — убрать: прежде
-      // они оставались, а следующий `prepare` забывал о них.
-      this.cleanup();
-      return launch;
-    }
-
-    // Прокси: требование пользователя — встроенный claude ходит через
-    // 127.0.0.1:10808. Замер показал, что порт принимает и HTTP, и SOCKS5, но
-    // Node понимает только HTTP-форму.
-    //
-    // NO_PROXY обязателен: без него MCP-клиент пошёл бы к НАШЕМУ ЖЕ бэкенду
-    // через прокси, и ничего бы не работало.
-    const proxy = process.env.DATUM_PROXY ?? "http://127.0.0.1:10808";
-    const env: Record<string, string> = {
-      ...(process.env as Record<string, string>),
-      TERM: "xterm-256color",
-      HTTP_PROXY: proxy,
-      HTTPS_PROXY: proxy,
-      http_proxy: proxy,
-      https_proxy: proxy,
-      NO_PROXY: "127.0.0.1,localhost,::1",
-      no_proxy: "127.0.0.1,localhost,::1",
-    };
-    delete env.DATUM_HANDSHAKE;   // его получает только MCP-клиент, из конфига
+    const env = proxyEnvironment(proxy, process.env);
+    env.TERM = "xterm-256color";
+    delete env.DATUM_HANDSHAKE;
+    delete env.DATUM_DESKTOP_LAUNCH;   // режим окна не должен переходить к дочерним командам
+    delete env.DATUM_SCENARIO;
+    delete env.CODEX_THREAD_ID;
 
     // Метки сессии, ЗАПУСТИВШЕЙ Datum. Если Datum открыт из другого Claude
     // Code, встроенный агент унаследовал бы их и счёл себя потомком чужой
@@ -190,7 +163,12 @@ export class Agent {
 
     let pty: IPty;
     try {
-      pty = ptySpawn(claude, launch.args, {
+      const launch = this.prepare(endpoint, kind);
+      if (!launch.ok) {
+        this.cleanup();
+        return launch;
+      }
+      pty = ptySpawn(command, launch.args, {
         name: "xterm-256color",
         cols: Math.max(20, size.cols),
         rows: Math.max(5, size.rows),
@@ -204,6 +182,7 @@ export class Agent {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
     this.pty = pty;
+    this.provider = kind;
     this.started = Date.now();
 
     // Обработчики привязаны к СВОЕМУ процессу и своим файлам (идея из Kadr).
@@ -211,7 +190,7 @@ export class Agent {
     // того, как запущен следующий, — и прежде его onExit обнулял ссылку на
     // НОВЫЙ процесс (тот оставался без управления), стирал его файлы и
     // сообщал окну «агент вышел», а его поздний вывод ложился в чужой экран.
-    const files = [...this.files];
+    const dir = this.dir;
     this.backlog.clear();
     pty.onData((chunk) => {
       if (this.pty !== pty) return;
@@ -219,14 +198,15 @@ export class Agent {
       onData(chunk);
     });
     pty.onExit(({ exitCode }) => {
-      removeFiles(files);
+      removeSessionDir(dir);
       if (this.pty === pty) {
         this.pty = null;
-        this.files = [];
+        this.provider = null;
+        this.dir = null;
         onExit(exitCode);
       }
     });
-    return { ok: true };
+    return { ok: true, kind };
   }
 
   write(data: string): void {
@@ -244,6 +224,7 @@ export class Agent {
   stop(): void {
     const pty = this.pty;
     this.pty = null;
+    this.provider = null;
     try {
       pty?.kill();
     } catch {
@@ -253,18 +234,16 @@ export class Agent {
   }
 
   private cleanup(): void {
-    removeFiles(this.files);
-    this.files = [];
+    removeSessionDir(this.dir);
+    this.dir = null;
   }
 }
 
-/** Удалить файлы сеанса; не вышло — пусть останутся, чем уронить выход. */
-function removeFiles(files: string[]): void {
-  for (const file of files) {
-    try {
-      fs.rmSync(file, { force: true });
-    } catch {
-      /* пусть останется */
-    }
+function removeSessionDir(dir: string | null): void {
+  if (!dir) return;
+  try {
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch {
+    /* не прерывать остановку агента */
   }
 }

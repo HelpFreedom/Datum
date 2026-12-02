@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -66,7 +67,7 @@ async def test_every_tool_has_a_description():
 # ------------------------------------------------------------------ проект
 async def test_status():
     err, d = await _call("datum_status", {})
-    assert not err and d["datum"] == "0.1.0"
+    assert not err and d["datum"] == version("datum")
     assert "escape" in d["checks_available"]
 
 

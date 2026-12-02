@@ -13,10 +13,8 @@ decide when it is done.
 Datum is built for the agent. Its operations are the agent's tools; checks
 report a reason in words, not just "red"; the window is a shared workspace
 where the agent sees what you see and can show you a part, a section or the
-place where two parts collide. It is designed around
-[Claude Code](https://claude.com/claude-code): it is docked in the window and
-gets the design rules as a skill. Without an agent Datum is a library and a
-set of commands, not an editor.
+place where two parts collide. Run [Claude Code](https://claude.com/claude-code)
+or [Codex](https://developers.openai.com/codex/cli/) in the window.
 
 ![Datum: robot arm simulation with a load map and checks](docs/media/demo.gif)
 
@@ -81,29 +79,23 @@ set of commands, not an editor.
 
 ## The agent
 
-The built-in Claude Code gets:
+Open “Настройки агента” (Agent settings) in the bottom panel and choose
+Claude Code or Codex. You can use the proxy from your environment, connect
+directly, or enter an HTTP(S) proxy address with a port. These settings apply
+across projects when you next start the agent.
 
-- every Datum operation as an MCP tool — the same as the window's buttons and
-  the CLI;
-- a skill with design rules (the `plugin/` plugin), in any project;
-- the window: what is selected and hidden, where the camera looks, what the
-  caliper picked, the whole bed as a picture — and the ability to show you a
-  part, a section or a caption;
-- an AI critic and the `/datum:audit` command — an independent review of the
-  project by several agents, one topic each;
-- the project's decision log, summarised for every new session.
-
-Which agent to use is up to you: any MCP-capable agent connects to the same
-operations with `datum mcp --stdio`. But the window, the skill, the critic and
-the hooks are built for Claude Code, and that is where Datum works at full
-strength.
+Both CLIs use their own sign-in and run in the open project's directory.
+MCP gives both access to Datum operations and the window, including selection,
+camera, measurements, and showing parts or sections. The Claude Code plugin
+adds the design skill, the independent critic, `/datum:audit`, and a summary
+of the project's decision log. Other clients can connect with
+`datum mcp --stdio`.
 
 ## Installation
 
 Requirements: Linux, Python 3.11, Node.js 22.12+ with npm, a C++ compiler and
-`make` (for the terminal's native module),
-[Claude Code](https://claude.com/claude-code) (`claude` on `PATH`, signed in)
-— or another MCP-capable agent. Optional: ElegooSlicer for slicing from Datum.
+`make` (for the terminal's native module), and either Claude Code or Codex
+on `PATH` and signed in. Optional: ElegooSlicer for slicing from Datum.
 
 ```sh
 git clone https://github.com/HelpFreedom/Datum.git
@@ -126,8 +118,7 @@ datum                     # window with an empty "Untitled" project
 datum examples/arm        # or open an example
 ```
 
-In the window press "Запустить Claude Code" (Start Claude Code) in the bottom
-panel and describe the task, for example:
+Start your chosen agent in the bottom panel and describe the task, for example:
 
 > Make a wall holder for two 8 mm screwdrivers, printed in PETG without
 > supports. I have not measured the diameters — tell me what is worth
@@ -173,7 +164,7 @@ A complete example with parameters is in
 At the top: the menu, the project state and the "Check" button. On the left:
 the scene (parts, visibility, assembly order), imported models, versions and
 the trash. On the right: properties of the selected part, checks (worst
-first) and parameters with provenance. At the bottom: Claude Code and the call
+first) and parameters with provenance. At the bottom: the agent terminal and the call
 feed, showing what you did and what the agent did.
 
 | Key | Action |
@@ -244,7 +235,7 @@ make audit   # licences and known vulnerabilities of dependencies (needs network
 ## Authors
 
 - **Black Triangle** ([@HelpFreedom](https://github.com/HelpFreedom)) — author and owner
-- **Claude** (Anthropic) — co-author of the code and documentation
+- **Codex** (OpenAI) — agent integration, connection settings, and tests
 
 How to propose a change — [CONTRIBUTING.md](CONTRIBUTING.md).
 
