@@ -24,6 +24,17 @@ __all__ = ["compose", "MAX_CHARS"]
 #: Предел сводки. Хук может добавить в контекст до 10 000 знаков; держимся ниже.
 MAX_CHARS = 6000
 
+
+def session_context(root: str | Path, source: str = "") -> str:
+    text = compose(root)
+    if not text:
+        return ""
+    why = {"compact": "Контекст только что сжат", "clear": "Контекст очищен",
+           "resume": "Сессия продолжена"}.get(source, "Начало сессии")
+    return (f"{why}. Сводка проекта Datum (собрана из файлов, код проекта не "
+            f"исполнялся):\n\n{text}\n\nЗаканчивая этап, запишите решения "
+            "операцией note_add — следующая сессия начнёт с них.")
+
 _PART = re.compile(r"@part\(\s*[\"']([^\"']+)[\"']([^)]*)\)")
 
 

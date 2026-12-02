@@ -306,16 +306,10 @@ def _session_brief() -> int:
         raw = sys.stdin.read()
         data = json.loads(raw) if raw.strip() else {}
         root = os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()
-        text = brief.compose(root)
+        text = brief.session_context(root, str(data.get("source", "")))
         if text:
-            why = {"compact": "Контекст только что сжат", "clear": "Контекст очищен",
-                   "resume": "Сессия продолжена"}.get(str(data.get("source", "")),
-                                                      "Начало сессии")
-            note = (f"{why}. Сводка проекта Datum (собрана из файлов, код проекта не "
-                    f"исполнялся):\n\n{text}\n\nЗаканчивая этап, запишите решения "
-                    f"операцией note_add — следующая сессия начнёт с них.")
             print(json.dumps({"hookSpecificOutput": {
-                "hookEventName": "SessionStart", "additionalContext": note}},
+                "hookEventName": "SessionStart", "additionalContext": text}},
                 ensure_ascii=False))
     except Exception as e:                   # pragma: no cover — страховка
         print(f"session-brief: {type(e).__name__}: {e}", file=sys.stderr)

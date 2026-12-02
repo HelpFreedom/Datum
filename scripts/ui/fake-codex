@@ -1,15 +1,51 @@
 #!/usr/bin/env python3
 """Проверить запуск Codex и обратиться к настоящему MCP Datum."""
 
+import hashlib
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tomllib
 from pathlib import Path
 
-assert len(sys.argv) == 3 and sys.argv[1] == "-c"
-config = tomllib.loads(sys.argv[2])["mcp_servers"]["datum_window"]
+args = sys.argv[1:]
+probe = args[-2:] == ["app-server", "--stdio"]
+if probe:
+    args = args[:-2]
+assert args[::2] == ["-c"] * len(args[1::2])
+config = tomllib.loads("\n".join(args[1::2]))
+source = "/<session-flags>/config.toml"
+entries = []
+for event in ("SessionStart", "UserPromptSubmit", "Stop", "PreToolUse"):
+    handler = config["hooks"][event][0]["hooks"][0]
+    entries.append({
+        "eventName": event[0].lower() + event[1:], "command": handler["command"],
+        "key": f"{source}:{event.lower()}:0:0", "source": "sessionFlags", "sourcePath": source,
+        "enabled": True, "currentHash": "sha256:" + hashlib.sha256(handler["command"].encode()).hexdigest(),
+    })
+if probe:
+    for line in sys.stdin:
+        message = json.loads(line)
+        if message["method"] == "initialize":
+            print(json.dumps({"id": message["id"], "result": {}}), flush=True)
+        if message["method"] == "hooks/list":
+            print(json.dumps({"id": message["id"], "result": {"data": [{"hooks": entries}]}}), flush=True)
+    sys.exit(0)
+
+assert config["hooks"]["state"] == {
+    item["key"]: {"trusted_hash": item["currentHash"]} for item in entries
+}
+startup = subprocess.run(
+    shlex.split(entries[0]["command"]),
+    input=json.dumps({"cwd": os.getcwd(), "source": "startup"}),
+    capture_output=True, text=True, check=True, timeout=10,
+)
+context = json.loads(startup.stdout)["hookSpecificOutput"]["additionalContext"]
+assert "Правила, за нарушение которых платят печатью" in context
+assert "Сводка проекта Datum" in context and "Аудит Datum" in context
+config = config["mcp_servers"]["datum_window"]
 assert "DATUM_HANDSHAKE" not in os.environ
 assert os.environ["HTTPS_PROXY"] == "http://127.0.0.1:1"
 assert "127.0.0.1" in os.environ["NO_PROXY"].split(",")

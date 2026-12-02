@@ -167,6 +167,18 @@ End the current CLI session and launch the agent again to apply a change.
 - the project's decision log (`JOURNAL.md`): a new session receives a project
   summary by itself and picks up where you left off.
 
+**Codex in the Datum window**
+
+The design skill and decision log summary load at startup, resume, and after
+context compaction. An independent subagent reviews the design after export,
+using the same two-round limit. To request an audit, type `Datum audit` or
+`Datum audit: printability, strength`.
+Reviewers start without the conversation history and use Datum operations on
+the open project. They ask the main agent for file excerpts or additional calculations.
+
+The rules apply to the session launched by Datum. Codex handles sign-in, user
+hooks, and tool approvals. Tested with Codex CLI 0.173.0.
+
 **Without the window.** `claude` in a plain terminal sees the tools too:
 inside a project — through the `.mcp.json` written by `datum init`; in the
 repository — after `make mcp`. If the window is open, the agent's edits show

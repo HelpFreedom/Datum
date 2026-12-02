@@ -43,6 +43,8 @@ vi.mock("node-pty", () => ({
 }));
 
 const { Agent } = await import("../agent");
+const { pythonExe } = await import("../paths");
+const { pluginDir } = await import("../plugin");
 
 const endpoint = { port: 1, token: "t", project: "/tmp" };
 const size = { cols: 80, rows: 24 };
@@ -130,18 +132,16 @@ describe("агент", () => {
     const [pty] = spawned;
     const [handshake] = sessionFiles();
     expect(sessionFiles()).toHaveLength(1);
-    expect(pty.command).toBe(process.env.DATUM_CODEX);
+    expect(pty.command).toBe(pythonExe);
     expect(pty.options.cwd).toBe(project.project);
     expect(pty.options.env.HTTPS_PROXY).toBe(codex.proxy);
     expect(pty.options.env.NO_PROXY).toContain("127.0.0.1");
     expect(pty.options.env.DATUM_HANDSHAKE).toBeUndefined();
     expect(pty.options.env.DATUM_DESKTOP_LAUNCH).toBeUndefined();
     expect(pty.options.env.CODEX_THREAD_ID).toBeUndefined();
-    expect(pty.args[0]).toBe("-c");
-    expect(pty.args[1]).toContain("mcp_servers.datum_window=");
-    expect(pty.args[1]).toContain('args=["-m","datum.cli","mcp","--stdio"]');
-    expect(pty.args[1]).toContain(`DATUM_HANDSHAKE=${JSON.stringify(handshake)}`);
-    expect(pty.args[1]).toContain("tool_timeout_sec=1860");
+    expect(pty.args).toEqual([
+      "-I", "-m", "datum.tools.codex_adapter", "launch", process.env.DATUM_CODEX, handshake, pluginDir,
+    ]);
     expect(pty.args.join(" ")).not.toContain(project.token);
     expect(fs.statSync(handshake).mode & 0o777).toBe(0o600);
     expect(fs.statSync(path.dirname(handshake)).mode & 0o777).toBe(0o700);

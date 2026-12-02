@@ -86,9 +86,10 @@ across projects when you next start the agent.
 
 Both CLIs use their own sign-in and run in the open project's directory.
 MCP gives both access to Datum operations and the window, including selection,
-camera, measurements, and showing parts or sections. The Claude Code plugin
-adds the design skill, the independent critic, `/datum:audit`, and a summary
-of the project's decision log. Other clients can connect with
+camera, measurements, and showing parts or sections. When launched from Datum,
+both agents get the design skill, the decision log summary, and the independent
+critic. For an audit, use `/datum:audit` in Claude Code or type `Datum audit` in
+Codex. Other clients can connect with
 `datum mcp --stdio`.
 
 ## Installation

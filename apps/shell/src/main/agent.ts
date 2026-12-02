@@ -9,7 +9,7 @@ import * as path from "node:path";
 
 import { pythonExe } from "./paths";
 import { Backlog } from "./backlog";
-import { agentArgs } from "./plugin";
+import { agentArgs, pluginDir } from "./plugin";
 import { proxyEnvironment, type AgentKind, type AgentSettings } from "./agent-settings";
 
 export const AGENT_LABELS: Record<AgentKind, string> = { claude: "Claude Code", codex: "Codex" };
@@ -73,7 +73,7 @@ export class Agent {
    * Рукопожатие с токеном лежит в файле 0600 внутри случайного каталога 0700.
    * MCP-клиенту передаётся путь. Codex получает конфиг только на этот запуск.
    */
-  private prepare(endpoint: AgentEndpoint, kind: AgentKind): ReturnType<typeof agentArgs> {
+  private prepare(endpoint: AgentEndpoint, kind: AgentKind, command: string): ReturnType<typeof agentArgs> {
     const base = process.env.XDG_RUNTIME_DIR || os.tmpdir();
     this.dir = fs.mkdtempSync(path.join(base, "datum-agent-"));
     const handshake = path.join(this.dir, "handshake.json");
@@ -84,12 +84,8 @@ export class Agent {
       { mode: 0o600, flag: "wx" },
     );
     if (kind === "codex") {
-      const tomlString = (value: string) => JSON.stringify(value).replace(/\x7f/g, "\\u007f");
-      const config = `mcp_servers.datum_window={command=${tomlString(pythonExe)},` +
-        `args=${JSON.stringify(MCP_ARGS)},env={DATUM_HANDSHAKE=${tomlString(handshake)}},` +
-        // Клиент должен переждать HTTP-таймаут Datum (TIMEOUT_S=1800).
-        "startup_timeout_sec=30,tool_timeout_sec=1860}";
-      return { ok: true, args: ["-c", config] };
+      // В каталоге проекта может лежать свой модуль datum. Берём пакет из .venv.
+      return { ok: true, args: ["-I", "-m", "datum.tools.codex_adapter", "launch", command, handshake, pluginDir] };
     }
     const config = path.join(this.dir, "mcp.json");
     fs.writeFileSync(
@@ -163,12 +159,12 @@ export class Agent {
 
     let pty: IPty;
     try {
-      const launch = this.prepare(endpoint, kind);
+      const launch = this.prepare(endpoint, kind, command);
       if (!launch.ok) {
         this.cleanup();
         return launch;
       }
-      pty = ptySpawn(command, launch.args, {
+      pty = ptySpawn(kind === "codex" ? pythonExe : command, launch.args, {
         name: "xterm-256color",
         cols: Math.max(20, size.cols),
         rows: Math.max(5, size.rows),

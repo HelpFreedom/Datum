@@ -179,6 +179,8 @@ REASON_AGAIN = (
     "Критик просил доработать, и конструкция с тех пор изменилась. Запустите субагента "
     "datum:critic ещё раз — это второй и последний его круг на эту задачу.")
 
+CODEX_CONTINUATION = "Datum продолжает проверку конструкции."
+
 
 def _previous_remarks(last: dict) -> str:
     """Замечания прошлого круга — в указание: второй круг идёт в чистом
@@ -191,7 +193,7 @@ def _previous_remarks(last: dict) -> str:
             "устранены ли они: " + shown)
 
 
-def gate_stop(root: str | Path) -> dict | None:
+def gate_stop(root: str | Path, *, codex: bool = False) -> dict | None:
     """Решение Stop-хука: None — можно заканчивать; иначе — {"decision": "block",
     "reason": …}, и агент продолжает с этим указанием."""
     root = Path(root)
@@ -211,6 +213,10 @@ def gate_stop(root: str | Path) -> dict | None:
         reason = REASON_AGAIN + _previous_remarks(last)
     else:
         return None
+    if codex:
+        reason = CODEX_CONTINUATION + " " + reason.replace(
+            "datum:critic (инструмент Agent/Task)", "datum_critic",
+        ).replace("datum:critic", "datum_critic")
     task["blocks"] = int(task.get("blocks", 0)) + 1
     _save(root, state)
     return {"decision": "block", "reason": reason}
