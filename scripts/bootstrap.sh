@@ -32,6 +32,12 @@ node node_modules/electron/install.js
 echo "→ проверка"
 node -e "require('./node_modules/esbuild/lib/main.js'); console.log('  esbuild: ок')"
 node -e "require('./node_modules/node-pty'); console.log('  node-pty: ок')"
-test -x node_modules/electron/dist/electron || { echo "  electron: НЕТ бинарника" >&2; exit 1; }
+# В macOS бинарник Electron — внутри пакета .app, а не файлом.
+if [[ "$(uname -s)" = Darwin ]]; then
+  electron_bin=node_modules/electron/dist/Electron.app/Contents/MacOS/Electron
+else
+  electron_bin=node_modules/electron/dist/electron
+fi
+test -x "$electron_bin" || { echo "  electron: НЕТ бинарника" >&2; exit 1; }
 echo "  electron: ок"
 echo "готово. Сборка окна: npm run build"
