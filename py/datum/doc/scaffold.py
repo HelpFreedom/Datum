@@ -76,11 +76,12 @@ guard = "checkpoint"
 на печати. Числа — в params/base.yaml, проверки — в checks/checks.yaml.
 """,
         ".gitignore": ".datum/\noutput/\n",
-        # Чтобы `claude`, запущенный в каталоге проекта, видел инструменты Datum.
+        # Чтобы `opencode`, запущенный в каталоге проекта, видел инструменты Datum.
         # Путь к интерпретатору — тот, которым выполнен `datum init`.
-        ".mcp.json": json.dumps(
-            {"mcpServers": {"datum": {"command": sys.executable,
-                                      "args": ["-m", "datum.cli", "mcp", "--stdio"]}}},
+        "opencode.json": json.dumps(
+            {"$schema": "https://opencode.ai/config.json",
+             "mcp": {"servers": {"datum": {"type": "local",
+                                          "command": [sys.executable, "-m", "datum.cli", "mcp", "--stdio"]}}}},
             ensure_ascii=False, indent=2) + "\n",
     }
 

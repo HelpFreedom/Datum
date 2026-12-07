@@ -1,7 +1,8 @@
 /**
- * Терминал системного Claude Code или Codex. У каждого свой CLI, настройки
- * и авторизация. Временный MCP подключается к серверу открытого проекта.
+ * Терминал системного OpenCode или Antigravity CLI (agy). У каждого свой CLI,
+ * настройки и авторизация. Временный MCP подключается к серверу открытого проекта.
  */
+import { execFileSync } from "node:child_process";
 import { spawn as ptySpawn, type IPty } from "node-pty";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -9,10 +10,15 @@ import * as path from "node:path";
 
 import { pythonExe } from "./paths";
 import { Backlog } from "./backlog";
-import { agentArgs, pluginDir } from "./plugin";
+import { sessionPlugin } from "./agy";
+import { config as opencodeConfig } from "./opencode";
+import { skillsDir } from "./plugin";
 import { proxyEnvironment, type AgentKind, type AgentSettings } from "./agent-settings";
 
-export const AGENT_LABELS: Record<AgentKind, string> = { claude: "Claude Code", codex: "Codex" };
+export const AGENT_LABELS: Record<AgentKind, string> = {
+  opencode: "OpenCode",
+  agy: "Antigravity CLI",
+};
 const MCP_ARGS = ["-m", "datum.cli", "mcp", "--stdio"];
 
 export interface AgentEndpoint {
@@ -53,8 +59,13 @@ export class Agent {
   private dir: string | null = null;
   private provider: AgentKind | null = null;
   private readonly backlog = new Backlog();
-  /** Когда запущен нынешний `claude`, мс; 0 — не запущен. */
+  /** Когда запущен нынешний агент, мс; 0 — не запущен. */
   private started = 0;
+  /** Временный конфиг OpenCode в каталоге сеанса. */
+  private config: string | null = null;
+  /** Сервер Datum, добавленный нами в пользовательский конфиг agy. */
+  private agyServer = false;
+  private command = "";
 
   get running(): boolean {
     return this.pty !== null;
@@ -64,48 +75,90 @@ export class Agent {
     return this.provider;
   }
 
-  /** Время запуска идущего `claude` — чтобы не принять прошлую сессию за эту. */
+  /** Время запуска идущего агента — чтобы не принять прошлую сессию за эту. */
   get startedAt(): number {
     return this.pty ? this.started : 0;
   }
 
   /**
    * Рукопожатие с токеном лежит в файле 0600 внутри случайного каталога 0700.
-   * MCP-клиенту передаётся путь. Codex получает конфиг только на этот запуск.
+   * MCP-клиенту передаётся путь к нему.
    */
-  private prepare(endpoint: AgentEndpoint, kind: AgentKind, command: string): ReturnType<typeof agentArgs> {
+  private prepare(
+    endpoint: AgentEndpoint, kind: AgentKind, command: string,
+  ): { ok: true; args: string[] } | { ok: false; error: string } {
     const base = process.env.XDG_RUNTIME_DIR || os.tmpdir();
-    this.dir = fs.mkdtempSync(path.join(base, "datum-agent-"));
-    const handshake = path.join(this.dir, "handshake.json");
+    const dir = fs.mkdtempSync(path.join(base, "datum-agent-"));
+    this.dir = dir;
+    const handshake = path.join(dir, "handshake.json");
     fs.writeFileSync(
       handshake,
       JSON.stringify({ port: endpoint.port, token: endpoint.token,
                        pid: process.pid, project: endpoint.project }),
       { mode: 0o600, flag: "wx" },
     );
-    if (kind === "codex") {
-      // В каталоге проекта может лежать свой модуль datum. Берём пакет из .venv.
-      return { ok: true, args: ["-I", "-m", "datum.tools.codex_adapter", "launch", command, handshake, pluginDir] };
+
+    if (kind === "opencode") {
+      const skill = path.join(skillsDir, "datum", "SKILL.md");
+      if (!fs.existsSync(skill)) {
+        return {
+          ok: false,
+          error: `нет навыка Datum: ${skill} — без него агент не знал бы правил работы с проектом`,
+        };
+      }
+      const config = path.join(dir, "opencode.json");
+      fs.writeFileSync(
+        config,
+        JSON.stringify(opencodeConfig(handshake, pythonExe), null, 2),
+        { mode: 0o600, flag: "wx" },
+      );
+      this.config = config;
+      // Свой сервер, а не общий фоновый: временный конфиг из OPENCODE_CONFIG
+      // читает только запущенный с ним процесс, общий сервис окружение
+      // клиента не видит.
+      return { ok: true, args: ["--standalone"] };
     }
-    const config = path.join(this.dir, "mcp.json");
-    fs.writeFileSync(
-      config,
-      JSON.stringify(
-        {
-          mcpServers: {
-            datum: {
-              command: pythonExe,
-              args: MCP_ARGS,
-              env: { DATUM_HANDSHAKE: handshake },
-            },
-          },
-        },
-        null,
-        2,
-      ),
-      { mode: 0o600, flag: "wx" },
-    );
-    return agentArgs(config);
+
+    // У agy нет временного MCP-конфига: его серверы живут в пользовательском
+    // mcp_config.json. Datum добавляется туда на время сеанса и убирается при
+    // выходе; уже объявленный чужой сервер datum не трогается.
+    if (!this.addAgyServer(command, handshake)) {
+      return { ok: false, error: "agy не принял MCP-сервер Datum." };
+    }
+    // Навык и независимые проверяющие приходят плагином из каталога сеанса.
+    sessionPlugin(dir);
+    return { ok: true, args: ["--add-dir", dir] };
+  }
+
+  /** Добавить сервер Datum в конфиг agy. false — agy не дал этого сделать. */
+  private addAgyServer(command: string, handshake: string): boolean {
+    let listed = "";
+    try {
+      listed = execFileSync(command, ["mcp", "list"], { encoding: "utf8", timeout: 15_000 });
+    } catch {
+      /* список не прочитался — пробуем добавить */
+    }
+    if (/^datum\s/m.test(listed)) return true;      // чужой сервер datum: не трогаем
+    try {
+      execFileSync(command, [
+        "mcp", "add", "--env", `DATUM_HANDSHAKE=${handshake}`,
+        "datum", pythonExe, ...MCP_ARGS,
+      ], { timeout: 15_000, stdio: "ignore" });
+      this.agyServer = true;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private removeAgyServer(): void {
+    if (!this.agyServer) return;
+    this.agyServer = false;
+    try {
+      execFileSync(this.command, ["mcp", "remove", "datum"], { timeout: 15_000, stdio: "ignore" });
+    } catch {
+      /* agy занят или обновлён — убрать не вышло */
+    }
   }
 
   start(
@@ -124,7 +177,7 @@ export class Agent {
       return { ok: true, kind: this.provider, backlog: this.backlog.text() };
     }
     if (attachOnly) return { ok: false, error: "Сеанс агента завершился." };
-    const variable = kind === "claude" ? "DATUM_CLAUDE" : "DATUM_CODEX";
+    const variable = kind === "opencode" ? "DATUM_OPENCODE" : "DATUM_AGY";
     const command = findAgent(kind, variable);
     if (!command) {
       return {
@@ -137,34 +190,29 @@ export class Agent {
     delete env.DATUM_HANDSHAKE;
     delete env.DATUM_DESKTOP_LAUNCH;   // режим окна не должен переходить к дочерним командам
     delete env.DATUM_SCENARIO;
-    delete env.CODEX_THREAD_ID;
 
-    // Метки сессии, ЗАПУСТИВШЕЙ Datum. Если Datum открыт из другого Claude
-    // Code, встроенный агент унаследовал бы их и счёл себя потомком чужой
-    // сессии: делил бы сокет обмена сообщениями и токен, а запись истории
-    // отключалась бы с предупреждением про CLAUDE_CODE_CHILD_SESSION.
-    //
-    // Это именно дескрипторы сеанса, а не настройка: настройки Claude Code
-    // живут в ~/.claude/settings.json, и их это не касается. Пользовательские
-    // ANTHROPIC_* под правило не попадают и наследуются как прежде.
-    for (const name of Object.keys(env)) {
-      if (name.startsWith("CLAUDE_CODE_") ||
-          name === "CLAUDECODE" ||
-          name === "CLAUDE_PID" ||
-          name === "CLAUDE_EFFORT" ||
-          name === "CLAUDE_BRIDGE_SESSION") {
-        delete env[name];
-      }
+    // Метки сеанса, ЗАПУСТИВШЕГО Datum. Если Datum открыт из другого агента,
+    // встроенный унаследовал бы их и счёл себя потомком чужой сессии. Это
+    // дескрипторы сеанса, а не настройка: пользовательские настройки CLI не
+    // касаются.
+    for (const name of [
+      "OPENCODE", "OPENCODE_SESSION_ID", "OPENCODE_TERMINAL",
+      "OPENCODE_CONFIG", "OPENCODE_CONFIG_CONTENT",
+      "ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_LS_ADDRESS",
+    ]) {
+      delete env[name];
     }
 
     let pty: IPty;
     try {
+      this.command = command;
       const launch = this.prepare(endpoint, kind, command);
       if (!launch.ok) {
         this.cleanup();
         return launch;
       }
-      pty = ptySpawn(kind === "codex" ? pythonExe : command, launch.args, {
+      if (this.config) env.OPENCODE_CONFIG = this.config;
+      pty = ptySpawn(command, launch.args, {
         name: "xterm-256color",
         cols: Math.max(20, size.cols),
         rows: Math.max(5, size.rows),
@@ -182,7 +230,7 @@ export class Agent {
     this.started = Date.now();
 
     // Обработчики привязаны к СВОЕМУ процессу и своим файлам (идея из Kadr).
-    // `stop` не ждёт смерти процесса: убитый claude может выйти уже после
+    // `stop` не ждёт смерти процесса: убитый агент может выйти уже после
     // того, как запущен следующий, — и прежде его onExit обнулял ссылку на
     // НОВЫЙ процесс (тот оставался без управления), стирал его файлы и
     // сообщал окну «агент вышел», а его поздний вывод ложился в чужой экран.
@@ -198,7 +246,7 @@ export class Agent {
       if (this.pty === pty) {
         this.pty = null;
         this.provider = null;
-        this.dir = null;
+        this.cleanup();
         onExit(exitCode);
       }
     });
@@ -232,6 +280,8 @@ export class Agent {
   private cleanup(): void {
     removeSessionDir(this.dir);
     this.dir = null;
+    this.config = null;
+    this.removeAgyServer();
   }
 }
 

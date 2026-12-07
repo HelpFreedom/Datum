@@ -266,6 +266,25 @@ def _refresh_mcp(root: Path) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def _refresh_opencode(root: Path) -> None:
+    """`opencode.json` из init указывает на интерпретатор машины, где проект
+    заводили. На этой он другой — иначе `opencode` в каталоге не увидел бы
+    инструментов. Правится только файл ровно того вида, что пишет init."""
+    path = root / "opencode.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        server = data["mcp"]["servers"]["datum"]
+        command = server["command"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+    if not isinstance(command, list) or command[1:] != ["-m", "datum.cli", "mcp", "--stdio"]:
+        return
+    if command[0] == sys.executable:
+        return                               # та же машина — файл как был
+    server["command"] = [sys.executable, *command[1:]]
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
 @dataclass(frozen=True, slots=True)
 class Unpacked:
     project: Path
@@ -362,6 +381,7 @@ def unpack(archive: str | Path, into: str | Path | None = None) -> Unpacked:
             shutil.rmtree(staging, ignore_errors=True)
             raise
     _refresh_mcp(target)
+    _refresh_opencode(target)
     _remember(target, archive)
     return Unpacked(target, False, count, skipped)
 

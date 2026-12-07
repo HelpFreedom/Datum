@@ -280,10 +280,10 @@ def test_init_makes_an_empty_project_that_opens(capsys, tmp_path):
     assert pr.name == "новый" and pr.parts == {} and pr.check_decls == []
     assert pr.params.summary()["print_ready"]
     assert not pr.run_checks().ok
-    # Путь к интерпретатору — рабочий, иначе `claude` в каталоге проекта не
+    # Путь к интерпретатору — рабочий, иначе `opencode` в каталоге проекта не
     # увидит инструментов.
-    mcp = json.loads((root / ".mcp.json").read_text(encoding="utf-8"))
-    assert Path(mcp["mcpServers"]["datum"]["command"]).exists()
+    config = json.loads((root / "opencode.json").read_text(encoding="utf-8"))
+    assert Path(config["mcp"]["servers"]["datum"]["command"][0]).exists()
 
 
 def test_a_part_by_bed_stands_in_the_middle_of_the_bed(cube):
@@ -335,7 +335,7 @@ def test_the_hello_example_is_what_init_makes():
         return out.stdout.decode("utf-8")
 
     for name, text in _files("hello").items():
-        if name == ".mcp.json":
+        if name == "opencode.json":
             continue                     # путь к интерпретатору — у каждого свой
         path = hello / name
         here = path.read_text(encoding="utf-8") if path.is_file() else None

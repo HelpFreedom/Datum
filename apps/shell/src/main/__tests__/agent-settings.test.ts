@@ -12,8 +12,8 @@ afterEach(() => fs.rmSync(config, { recursive: true, force: true }));
 describe("настройки агента", () => {
   it("запоминает выбранный агент и адрес с портом, включая стандартный порт", () => {
     const env = { XDG_CONFIG_HOME: config };
-    expect(loadAgentSettings(env)).toEqual({ kind: "claude", proxy: null });
-    const settings = { kind: "codex", proxy: "https://[::1]:443" };
+    expect(loadAgentSettings(env)).toEqual({ kind: "opencode", proxy: null });
+    const settings = { kind: "agy", proxy: "https://[::1]:443" };
     expect(saveAgentSettings({ ...settings, proxy: " https://[::1]:443/ " }, env))
       .toEqual({ ok: true, settings });
     expect(loadAgentSettings(env)).toEqual(settings);
@@ -24,11 +24,11 @@ describe("настройки агента", () => {
     const env = { XDG_CONFIG_HOME: config };
     for (const data of [
       { kind: "/bin/sh", proxy: null },
-      { kind: "codex", proxy: "http://user:password@127.0.0.1:10808" },
-      { kind: "codex", proxy: "http://localhost" },
-      { kind: "codex", proxy: "http://[::1]:99999" },
-      { kind: "codex", proxy: "http://localhost:0" },
-      { kind: "codex", proxy: "http://localhost:10808/path" },
+      { kind: "agy", proxy: "http://user:password@127.0.0.1:10808" },
+      { kind: "agy", proxy: "http://localhost" },
+      { kind: "agy", proxy: "http://[::1]:99999" },
+      { kind: "agy", proxy: "http://localhost:0" },
+      { kind: "agy", proxy: "http://localhost:10808/path" },
     ]) {
       expect(saveAgentSettings(data, env).ok).toBe(false);
     }
