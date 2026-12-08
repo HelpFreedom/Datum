@@ -25,6 +25,7 @@ __tracked_surface.stl
 # Привязано к машине: путь к интерпретатору. Своё — `make mcp` (корень) или
 # `datum init` (проект).
 .mcp.json
+opencode.json
 # Личные настройки Claude Code.
 .claude/settings.local.json
 # Резервные копии.

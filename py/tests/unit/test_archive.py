@@ -144,6 +144,16 @@ def test_the_mcp_config_points_at_this_interpreter(latch, tmp_path):
     assert state(out.project)["dirty"] is False              # правка — до отпечатка
 
 
+def test_the_opencode_config_points_at_this_interpreter(latch, tmp_path):
+    (latch / "opencode.json").write_text(json.dumps({"mcp": {"servers": {"datum": {
+        "type": "local", "command": ["/чужая/машина/python", "-m", "datum.cli", "mcp", "--stdio"]}}}}),
+        encoding="utf-8")
+    out = unpack(pack(latch, tmp_path / "о").path, tmp_path / "тут")
+    data = json.loads((out.project / "opencode.json").read_text(encoding="utf-8"))
+    assert data["mcp"]["servers"]["datum"]["command"] == [sys.executable, "-m", "datum.cli", "mcp", "--stdio"]
+    assert state(out.project)["dirty"] is False              # правка — до отпечатка
+
+
 def _evil(path: Path, entries: dict[str, bytes], *, manifest=True, link: str | None = None):
     with zipfile.ZipFile(path, "w") as z:
         if manifest:

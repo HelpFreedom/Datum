@@ -49,13 +49,12 @@ ui: build
 	DATUM_SCENARIO=scripts/ui/versions.cjs DATUM_OUT=$(SCRATCH)/versions.png npm start -- $(SCRATCH)/latch-versions
 	rm -rf $(SCRATCH)/latch-show && cp -r examples/latch $(SCRATCH)/latch-show && rm -rf $(SCRATCH)/latch-show/.datum
 	DATUM_SCENARIO=scripts/ui/show.cjs DATUM_OUT=$(SCRATCH)/show.png npm start -- $(SCRATCH)/latch-show
-	rm -rf $(SCRATCH)/claude-config
-	XDG_CONFIG_HOME=$(SCRATCH)/claude-window-config CLAUDE_CONFIG_DIR=$(SCRATCH)/claude-config \
-		DATUM_CLAUDE=$(CURDIR)/scripts/ui/fake-claude.sh DATUM_SCENARIO=scripts/ui/crash.cjs npm start -- examples/latch
+	rm -rf $(SCRATCH)/agent-window-config
+	DATUM_OPENCODE=$(CURDIR)/scripts/ui/fake-opencode.sh DATUM_SCENARIO=scripts/ui/crash.cjs npm start -- examples/latch
 	agent_test=$$(mktemp -d "$(SCRATCH)/agent.XXXXXX") && \
 		cp -r examples/latch "$$agent_test/latch" && rm -rf "$$agent_test/latch/.datum" && \
-		XDG_CONFIG_HOME="$$agent_test/config" DATUM_CODEX="$(CURDIR)/scripts/ui/fake-codex" \
-		DATUM_CLAUDE="$(CURDIR)/scripts/ui/fake-claude.sh" DATUM_SCENARIO=scripts/ui/agent-settings.cjs \
+		XDG_CONFIG_HOME="$$agent_test/config" DATUM_AGY="$(CURDIR)/scripts/ui/fake-agy" \
+		DATUM_OPENCODE="$(CURDIR)/scripts/ui/fake-opencode.sh" DATUM_SCENARIO=scripts/ui/agent-settings.cjs \
 		npm start -- "$$agent_test/latch"
 	rm -rf $(SCRATCH)/latch-death && cp -r examples/latch $(SCRATCH)/latch-death && rm -rf $(SCRATCH)/latch-death/.datum
 	DATUM_SCENARIO=scripts/ui/server_death.cjs npm start -- $(SCRATCH)/latch-death
@@ -75,11 +74,11 @@ ui: build
 audit:
 	$(PY) scripts/audit.py
 
-# `.mcp.json` в корне — чтобы `claude`, запущенный в репозитории, видел
+# `opencode.json` в корне — чтобы OpenCode, запущенный в репозитории, видел
 # инструменты Datum. Путь к интерпретатору у каждого свой, поэтому файл не
 # хранится в git, а пишется здесь.
 mcp:
-	$(PY) -c 'import json, os, sys; root = os.getcwd(); json.dump({"mcpServers": {"datum": {"command": os.path.join(root, ".venv/bin/python"), "args": ["-m", "datum.cli", "mcp", "--stdio"], "env": {"PYTHONPATH": os.path.join(root, "py")}}}}, open(".mcp.json", "w"), indent=2); print("→ .mcp.json")'
+	$(PY) -c 'import json, os; root = os.getcwd(); json.dump({"$$schema": "https://opencode.ai/config.json", "mcp": {"servers": {"datum": {"type": "local", "command": [os.path.join(root, ".venv/bin/python"), "-m", "datum.cli", "mcp", "--stdio"], "environment": {"PYTHONPATH": os.path.join(root, "py")}}}}}, open("opencode.json", "w"), indent=2, ensure_ascii=False); print("→ opencode.json")'
 
 # Команда `datum` на PATH — для dmenu, меню и терминала. Ссылка, а не копия:
 # лаунчер находит репозиторий по своему настоящему пути.

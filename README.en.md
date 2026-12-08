@@ -13,8 +13,8 @@ decide when it is done.
 Datum is built for the agent. Its operations are the agent's tools; checks
 report a reason in words, not just "red"; the window is a shared workspace
 where the agent sees what you see and can show you a part, a section or the
-place where two parts collide. Run [Claude Code](https://claude.com/claude-code)
-or [Codex](https://developers.openai.com/codex/cli/) in the window.
+place where two parts collide. Run [OpenCode](https://opencode.ai) or
+[Antigravity CLI (agy)](https://antigravity.google) in the window.
 
 ![Datum: robot arm simulation with a load map and checks](docs/media/demo.gif)
 
@@ -87,15 +87,16 @@ across projects when you next start the agent.
 Both CLIs use their own sign-in and run in the open project's directory.
 MCP gives both access to Datum operations and the window, including selection,
 camera, measurements, and showing parts or sections. When launched from Datum,
-both agents get the design skill, the decision log summary, and the independent
-critic. For an audit, use `/datum:audit` in Claude Code or type `Datum audit` in
-Codex. Other clients can connect with
+both agents get the design skill, independent reviewers (`datum_critic`,
+`datum_auditor`) and the decision log summary. For an audit, use `/datum-audit`
+in OpenCode; in agy ask the agent for an audit and it starts `datum_auditor`.
+Other clients can connect with
 `datum mcp --stdio`.
 
 ## Installation
 
 Requirements: Linux, Python 3.11, Node.js 22.12+ with npm, a C++ compiler and
-`make` (for the terminal's native module), and either Claude Code or Codex
+`make` (for the terminal's native module), and either OpenCode or agy
 on `PATH` and signed in. Optional: ElegooSlicer for slicing from Datum.
 
 ```sh
@@ -127,7 +128,7 @@ Start your chosen agent in the bottom panel and describe the task, for example:
 
 The agent declares the parameters, builds the part, runs the checks, shows
 you the result and asks about what it does not know. Without the window: run
-`claude` inside a project (`datum init` writes its `.mcp.json`) or in the
+`opencode` inside a project (`datum init` writes its `opencode.json`) or in the
 repository after `make mcp`.
 
 ## Under the hood
@@ -215,7 +216,7 @@ py/datum/      backend: geom (kernel), build, doc, checks, fem, sim, io, viz,
                std, tools (operation registry), server, mcp
 apps/shell/    Electron shell (TypeScript)
 apps/ui/       the window: Vite + React + three.js
-plugin/        Claude Code plugin: skill, critic, audit, hooks
+plugin/        agent integration: skill, critic, audit, hooks; opencode/ is the OpenCode plugin
 examples/      example projects
 scripts/       launcher, window test scenarios, time budgets, dependency audit
 docs/          guide, architecture, security, GPU measurements
@@ -236,7 +237,7 @@ make audit   # licences and known vulnerabilities of dependencies (needs network
 ## Authors
 
 - **Black Triangle** ([@HelpFreedom](https://github.com/HelpFreedom)) — author and owner
-- **Codex** (OpenAI) — agent integration, connection settings, and tests
+- **Alexius** ([@KaDZuto](https://github.com/KaDZuto)) — OpenCode and Antigravity CLI support in the window
 
 How to propose a change — [CONTRIBUTING.md](CONTRIBUTING.md).
 

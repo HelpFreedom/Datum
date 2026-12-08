@@ -31,7 +31,7 @@ English translation where it helps.
 | Python **3.11** | backend; the dependency lock is built for 3.11 exactly | yes |
 | Node.js 22.12+ and npm | the window (Electron 44, Vite) | yes |
 | a C++ compiler, `make`, Python 3 | building the `node-pty` terminal module | yes |
-| [Claude Code](https://claude.com/claude-code) or [Codex](https://developers.openai.com/codex/cli/) | the agent works inside the project window | yes |
+| [OpenCode](https://opencode.ai) or [Antigravity CLI (agy)](https://antigravity.google) | the agent works inside the project window | yes |
 | ElegooSlicer | slicing from Datum (`datum slice`) | no |
 
 Expect about 2–3 GB on disk: Electron, the fTetWild mesher, MuJoCo and (on
@@ -118,12 +118,11 @@ the operation refused (no project, an error in a script), `130` — interrupted.
 
 ## Working with the agent
 
-Install `claude` or `codex` and sign in to the CLI from a terminal. Datum
-looks in `~/.local/bin` and on `PATH`. Use `DATUM_CLAUDE` or `DATUM_CODEX`
+Install `opencode` or `agy` and sign in to the CLI from a terminal. Datum
+looks in `~/.local/bin` and on `PATH`. Use `DATUM_OPENCODE` or `DATUM_AGY`
 to point Datum at a particular executable. Open “Настройки агента”
 (Agent settings) in the bottom panel, choose the default agent, and start it
-from the panel. If Codex asks to approve a Datum tool call, respond in the
-agent terminal.
+from the panel.
 
 The environment mode uses `DATUM_PROXY` when set, or the standard proxy
 variables. The direct mode disables those proxies for the agent process.
@@ -157,30 +156,27 @@ End the current CLI session and launch the agent again to apply a change.
   (`scene_view`); it can also show you a part, a section or a caption
   (`window_show`);
 
-**The Claude Code plugin**
+**OpenCode in the Datum window**
 
-- a skill with design rules (`plugin/skills/datum`), loaded as a plugin
-  (`--plugin-dir plugin`) in any project;
-- an AI critic (`plugin/agents/critic.md`): when the project is done, a fresh
-  agent with read-only tools looks for what was missed (at most two rework
-  rounds), and the `/datum:audit` command — an independent audit by topic;
-- the project's decision log (`JOURNAL.md`): a new session receives a project
-  summary by itself and picks up where you left off.
+- the design-rules skill (`plugin/skills/datum`) and independent reviewers
+  (`datum_critic`, `datum_auditor`) are loaded through a temporary config in
+  any project;
+- a plugin does not let a turn end after an export until the critic has seen
+  the design, and counts the rework rounds;
+- a topic-by-topic audit is the `/datum-audit` command.
 
-**Codex in the Datum window**
+**agy (Antigravity CLI) in the Datum window**
 
-The design skill and decision log summary load at startup, resume, and after
-context compaction. An independent subagent reviews the design after export,
-using the same two-round limit. To request an audit, type `Datum audit` or
-`Datum audit: printability, strength`.
-Reviewers start without the conversation history and use Datum operations on
-the open project. They ask the main agent for file excerpts or additional calculations.
+- agy has no temporary MCP config: Datum adds its server to the user-level
+  `mcp_config.json` for the session and removes it on exit;
+- the skill and the reviewers (`datum_critic`, `datum_auditor`) come from a
+  session plugin (`--add-dir`); agy has no automatic critic gate.
 
-The rules apply to the session launched by Datum. Codex handles sign-in, user
-hooks, and tool approvals. Tested with Codex CLI 0.173.0.
+The rules apply to the session launched by Datum. The CLI handles sign-in,
+user hooks, and tool approvals.
 
-**Without the window.** `claude` in a plain terminal sees the tools too:
-inside a project — through the `.mcp.json` written by `datum init`; in the
+**Without the window.** `opencode` in a plain terminal sees the tools too:
+inside a project — through the `opencode.json` written by `datum init`; in the
 repository — after `make mcp`. If the window is open, the agent's edits show
 up in it immediately.
 

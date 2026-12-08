@@ -147,7 +147,7 @@ export const useUi = create<UiState>((set, get) => ({
   rightWidth: null,
   agentAsk: 0,
   agent: "idle",
-  defaultAgent: "claude",
+  defaultAgent: "opencode",
 
   tool: "none",
   plane: null,

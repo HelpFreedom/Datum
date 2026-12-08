@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-export type AgentKind = "claude" | "codex";
+export type AgentKind = "opencode" | "agy";
 
 export interface AgentSettings {
   kind: AgentKind;
@@ -15,7 +15,7 @@ export type SaveAgentSettingsResult =
   | { ok: true; settings: AgentSettings }
   | { ok: false; error: string };
 
-const DEFAULTS: AgentSettings = { kind: "claude", proxy: null };
+const DEFAULTS: AgentSettings = { kind: "opencode", proxy: null };
 const HTTP_PROXY_KEYS = ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"];
 const ALL_PROXY_KEYS = ["ALL_PROXY", "all_proxy"];
 
@@ -27,7 +27,7 @@ function settingsFile(env: NodeJS.ProcessEnv): string {
 function checkedSettings(data: unknown): AgentSettings {
   if (!data || typeof data !== "object") throw new Error("Ожидались настройки агента.");
   const { kind, proxy } = data as Record<string, unknown>;
-  if (kind !== "claude" && kind !== "codex") throw new Error("Неизвестный агент.");
+  if (kind !== "opencode" && kind !== "agy") throw new Error("Неизвестный агент.");
   if (proxy === null) return { kind, proxy };
   if (typeof proxy !== "string") throw new Error("Укажите адрес прокси.");
   const address = proxy.trim();

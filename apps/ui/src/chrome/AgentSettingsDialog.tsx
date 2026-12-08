@@ -9,7 +9,7 @@ type ProxyMode = "environment" | "direct" | "custom";
 
 export function AgentSettingsDialog({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [kind, setKind] = useState<AgentKind>("claude");
+  const [kind, setKind] = useState<AgentKind>("opencode");
   const [mode, setMode] = useState<ProxyMode>("environment");
   const [proxy, setProxy] = useState("");
   const [loaded, setLoaded] = useState(false);
@@ -81,8 +81,8 @@ export function AgentSettingsDialog({ onClose }: { onClose: () => void }) {
         <label>
           Агент по умолчанию
           <select value={kind} disabled={!loaded || saving} onChange={(event) => setKind(event.target.value as AgentKind)}>
-            <option value="claude">{AGENT_LABELS.claude}</option>
-            <option value="codex">{AGENT_LABELS.codex}</option>
+            <option value="opencode">{AGENT_LABELS.opencode}</option>
+            <option value="agy">{AGENT_LABELS.agy}</option>
           </select>
         </label>
         <label>

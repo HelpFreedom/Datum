@@ -19,7 +19,6 @@ import { Agent, AGENT_LABELS } from "./agent";
 import { loadAgentSettings, saveAgentSettings } from "./agent-settings";
 import { ARCHIVE_SUFFIX, archiveFromArgv, unpackArchive } from "./archive";
 import { Backend, type Handshake } from "./backend";
-import { contextSize } from "./context";
 import { chooseGpu } from "./gpu";
 import { loadLayout, saveLayout } from "./layout";
 import { projectFromArgv } from "./paths";
@@ -387,13 +386,10 @@ ipcMain.handle("datum:agent:start", (event, size?: { cols: number; rows: number;
   );
 });
 ipcMain.handle("datum:agent:status", () => ({ running: agent.running, kind: agent.kind }));
-// Сколько контекста занято у идущего `claude` — число для строки состояния
-// (из журнала его сессии; текст разговора окну не отдаётся). Минута запаса на
-// расхождение часов записи: журнал, не тронутый с запуска, — прошлая сессия.
-ipcMain.handle("datum:agent:context", () => {
-  if (agent.kind !== "claude" || !handshake) return null;
-  return contextSize(handshake.project, agent.startedAt - 60_000);
-});
+// Сколько контекста занято у идущего агента. OpenCode и agy не ведут журнал
+// сессии в формате, который окно умеет читать, поэтому числа нет; строка
+// состояния просто не показывает счётчик.
+ipcMain.handle("datum:agent:context", () => null);
 ipcMain.on("datum:agent:write", (_event, data: string) => agent.write(data));
 ipcMain.on("datum:agent:resize", (_event, cols: number, rows: number) =>
   agent.resize(cols, rows));

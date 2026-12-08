@@ -1,4 +1,4 @@
-/** Настройка запуска, настоящий MCP, восстановление терминала и смена проекта. */
+/** Настройка запуска, запуск OpenCode и agy, восстановление терминала и смена проекта. */
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const { setTimeout: sleep } = require('node:timers/promises');
@@ -33,7 +33,7 @@ module.exports = async function run({ win }) {
   await until(() => js('document.querySelector(".part .name") !== null'), 'детали проекта загрузились');
   assert.deepEqual(await status(), { running: false, kind: null });
   await openSettings();
-  await fill('.agent-settings select:first-of-type', 'codex');
+  await fill('.agent-settings select:first-of-type', 'agy');
   await fill('.agent-settings label:nth-child(2) select', 'custom');
   await fill('.agent-settings input', 'http://localhost');
   await save();
@@ -42,27 +42,27 @@ module.exports = async function run({ win }) {
   await fill('.agent-settings input', 'http://127.0.0.1:1');
   await save();
   await until(dialogClosed, 'настройки сохранились');
-  assert.deepEqual(await js('window.datum.agent.settings()'), { kind: 'codex', proxy: 'http://127.0.0.1:1' });
-  assert.match(await js('document.querySelector(".agent-intro button").textContent'), /Codex/);
+  assert.deepEqual(await js('window.datum.agent.settings()'), { kind: 'agy', proxy: 'http://127.0.0.1:1' });
+  assert.match(await js('document.querySelector(".agent-intro button").textContent'), /Antigravity/);
 
   await launch();
-  await until(() => screenHas('CODEX_MCP_OK'), 'Codex получил состояние окна и данные проекта по MCP');
+  await until(() => screenHas('поддельный agy'), 'agy запустился');
   await js('window.datum.agent.write("show\\n")');
-  await until(() => js('document.body.textContent.includes("Показано через MCP Codex")'), 'показ через MCP дошёл до окна');
+  await until(() => screenHas('эхо: show'), 'ввод дошёл до agy');
 
   // Новые настройки применяются к следующему CLI, текущий переживает reload.
   await openSettings();
-  await fill('.agent-settings select:first-of-type', 'claude');
+  await fill('.agent-settings select:first-of-type', 'opencode');
   await fill('.agent-settings label:nth-child(2) select', 'direct');
   await save();
   await until(dialogClosed, 'настройки второго запуска сохранились');
   const loaded = once(wc, 'did-finish-load', { signal: AbortSignal.timeout(15000) });
   wc.reload();
   await loaded;
-  await until(() => screenHas('CODEX_MCP_OK'), 'терминал Codex восстановился с прежним выводом');
-  assert.deepEqual(await status(), { running: true, kind: 'codex' });
+  await until(() => screenHas('поддельный agy'), 'терминал восстановился с прежним выводом');
+  assert.deepEqual(await status(), { running: true, kind: 'agy' });
   await js('window.datum.agent.write("after-reload\\n")');
-  await until(() => screenHas('эхо: after-reload'), 'прежний Codex принимает ввод');
+  await until(() => screenHas('эхо: after-reload'), 'прежний agy принимает ввод');
 
   const before = wc.getURL();
   void js(`(async () => {
@@ -70,11 +70,11 @@ module.exports = async function run({ win }) {
     await window.datum.projects.copy(current.id, 'Второй агент');
   })()`).catch(() => undefined);
   await until(() => wc.getURL() !== before, 'окно переключилось на другой проект');
-  await until(async () => (await status())?.running === false, 'старый Codex остановился');
-  await until(() => js('document.querySelector(".agent-intro button")?.textContent.includes("Claude Code")'),
+  await until(async () => (await status())?.running === false, 'старый агент остановился');
+  await until(() => js('document.querySelector(".agent-intro button")?.textContent.includes("OpenCode")'),
     'сохранился следующий агент по умолчанию');
-  assert.deepEqual(await js('window.datum.agent.settings()'), { kind: 'claude', proxy: '' });
+  assert.deepEqual(await js('window.datum.agent.settings()'), { kind: 'opencode', proxy: '' });
   await launch();
-  await until(() => screenHas('поддельный claude'), 'Claude Code запустился после Codex');
-  console.log('ОК: настройки агента, MCP Codex, перезагрузка окна и смена проекта.');
+  await until(() => screenHas('поддельный opencode'), 'OpenCode запустился после agy');
+  console.log('ОК: настройки агента, запуск OpenCode и agy, перезагрузка окна и смена проекта.');
 };

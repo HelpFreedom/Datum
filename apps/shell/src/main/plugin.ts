@@ -20,6 +20,9 @@ import { repoRoot } from "./paths";
 
 export const pluginDir = path.join(repoRoot, "plugin");
 
+/** Навыки Datum: каталоги с SKILL.md, которые читает встроенный агент. */
+export const skillsDir = path.join(pluginDir, "skills");
+
 /** Навыки плагина — имена каталогов с SKILL.md. */
 export function pluginSkills(dir: string = pluginDir): string[] {
   try {
