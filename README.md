@@ -227,7 +227,7 @@ make audit   # лицензии и известные уязвимости за�
 ## Авторы
 
 - **Black Triangle** ([@HelpFreedom](https://github.com/HelpFreedom)) — автор и владелец проекта
-- **Codex** (OpenAI) — интеграция агента, настройки подключения и тесты
+- **Alexius** ([@KaDZuto](https://github.com/KaDZuto)) — поддержка OpenCode и Antigravity CLI в окне
 
 Как предложить правку — [CONTRIBUTING.md](CONTRIBUTING.md).
 

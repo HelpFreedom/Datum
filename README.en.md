@@ -237,7 +237,7 @@ make audit   # licences and known vulnerabilities of dependencies (needs network
 ## Authors
 
 - **Black Triangle** ([@HelpFreedom](https://github.com/HelpFreedom)) — author and owner
-- **Codex** (OpenAI) — agent integration, connection settings, and tests
+- **Alexius** ([@KaDZuto](https://github.com/KaDZuto)) — OpenCode and Antigravity CLI support in the window
 
 How to propose a change — [CONTRIBUTING.md](CONTRIBUTING.md).
 
