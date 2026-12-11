@@ -70,6 +70,14 @@ _FACTORS: dict[str, tuple[float, str]] = {
     "W": (1.0, "power"), "Вт": (1.0, "power"),
     # Только шкала Цельсия: перевод в кельвины — сдвиг, а не множитель.
     "°C": (1.0, "temperature"), "C": (1.0, "temperature"),
+    # Тепловое сопротивление: разность температур, а не температура, поэтому
+    # °C/Вт и К/Вт — одно и то же, без сдвига.
+    "°C/W": (1.0, "thermal_resistance"), "K/W": (1.0, "thermal_resistance"),
+    "°C/Вт": (1.0, "thermal_resistance"), "К/Вт": (1.0, "thermal_resistance"),
+    # Расход воздуха вентилятора: паспорта дают CFM (фут³/мин), проверки
+    # ждут м³/ч. 1 CFM = 0.0283168 м³ × 60 = 1.699 м³/ч.
+    "m3/h": (1.0, "air_flow"), "м³/ч": (1.0, "air_flow"), "м3/ч": (1.0, "air_flow"),
+    "CFM": (1.699, "air_flow"),
     # безразмерные
     "": (1.0, "scalar"), "-": (1.0, "scalar"), "шт": (1.0, "count"),
     "%": (0.01, "scalar"),
@@ -81,7 +89,7 @@ CANONICAL = {"length": "mm", "angle": "deg", "force": "N",
              "scalar": "", "count": "шт",
              "torque": "N·m", "angular_speed": "deg/s", "speed": "mm/s", "time": "s",
              "stiffness": "N/mm", "voltage": "V", "current": "A", "power": "W",
-             "temperature": "°C"}
+             "temperature": "°C", "thermal_resistance": "°C/W", "air_flow": "m3/h"}
 
 # Единица начинается не с цифры, но цифры в ней бывают: «g/cm3».
 _QTY = re.compile(r"^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*([^\s\d]\S*)?\s*$")

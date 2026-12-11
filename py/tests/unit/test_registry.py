@@ -84,13 +84,14 @@ def test_danger_is_stated_and_reaches_the_description():
         # print_log        — строка в журнал проекта и урок в общую базу опыта
         # project_rename   — название в datum.toml и, по просьбе, папка проекта
         # project_copy     — заводит новый проект копией рядом
+        # catalog_import   — скачивает модель каталога и заводит её в imported/ (и parts/)
         "snapshot_create", "mesh_repair", "import_model", "param_set", "export",
         "imported_to_part", "import_to_bed", "critic_verdict", "font_add", "project_save",
         "project_unpack",
         "part_place", "part_delete", "part_restore", "slice",
         "param_add", "param_edit", "param_set_many", "note_add", "coupon",
         "assembly_guide", "sim_export", "component_save", "component_use",
-        "print_log", "project_rename", "project_copy"}
+        "print_log", "project_rename", "project_copy", "catalog_import"}
     assert {s.name for s in OPS.values() if s.danger == "destructive"} == {"cache_gc"}
     assert "Изменяет проект" in OPS["snapshot_create"].description
     assert "Необратимо" in OPS["cache_gc"].description

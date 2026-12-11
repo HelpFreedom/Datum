@@ -226,14 +226,37 @@ class RepairResult:
 
 
 # --------------------------------------------------------------------- ремонт
-def load_mesh(path: str | Path) -> trimesh.Trimesh:
+#: Расширения STEP — те же, что в `io.step.STEP_SUFFIXES` (здесь копией, чтобы
+#: чтение меша не тянуло модуль STEP без нужды).
+_STEP = (".step", ".stp")
+
+
+def _step_kwargs(tolerance: float | None, angular: float | None) -> dict:
+    out = {}
+    if tolerance is not None:
+        out["tolerance"] = float(tolerance)
+    if angular is not None:
+        out["angular"] = float(angular)
+    return out
+
+
+def load_mesh(path: str | Path, *, tolerance: float | None = None,
+              angular: float | None = None) -> trimesh.Trimesh:
     """Прочитать файл как один меш (сцена схлопывается).
+
+    STEP разбивается на треугольники (`io.step`) с допуском `tolerance`, мм, и
+    угловым `angular`, рад (пусто — умолчания `io.step`); замкнутые тела файла
+    слиты в одно. У прочих форматов допуски не значат ничего.
 
     3MF — через lib3mf (`io.read3mf`): trimesh на нём и в 13 раз прожорливее по
     памяти, и неверно собирает файлы Bambu/Orca со ссылками на части пакета.
     И так, как его печатает слайсер (`load_objects`): модификаторы — не
     геометрия, вычитаемые части вычтены.
     """
+    if Path(path).suffix.lower() in _STEP:
+        from datum.io.step import step_trimesh
+
+        return step_trimesh(path, **_step_kwargs(tolerance, angular))[0]
     if Path(path).suffix.lower() == ".3mf":
         objects, _ = load_objects(path)
         meshes = [o.mesh for o in objects]
@@ -302,14 +325,44 @@ def _as_printed(obj) -> tuple[trimesh.Trimesh, list[str]]:
     return to_trimesh(body), notes
 
 
-def load_objects(path: str | Path) -> tuple[list[LoadedObject], list[str]]:
+def union_closed(meshes: list[trimesh.Trimesh]) -> tuple[list[trimesh.Trimesh], list[int]]:
+    """Замкнутые сетки — одним телом (булево объединение manifold3d).
+
+    Возвращает (сетки, номера негодных). Хоть одна не многообразна — слияния
+    нет: сетки возвращаются как есть, а номера негодных называются, чтобы
+    вызывающий сказал об этом человеку (как `_as_printed` у 3MF). Нужна
+    чтению STEP (`io.step`): ядро импортирует только `geom`.
+    """
+    from manifold3d import Manifold, OpType
+
+    mans = [from_trimesh(m) for m in meshes]
+    bad = [i for i, m in enumerate(mans)
+           if str(m.status()).removeprefix("Error.") != "NoError" or m.is_empty()]
+    if bad:
+        return list(meshes), bad
+    if len(mans) == 1:
+        return [meshes[0]], []
+    return [to_trimesh(Manifold.batch_boolean(mans, OpType.Add))], []
+
+
+def load_objects(path: str | Path, *, tolerance: float | None = None,
+                 angular: float | None = None) -> tuple[list[LoadedObject], list[str]]:
     """Файл ПО ОБЪЕКТАМ, в координатах файла, мм, — и замечания о файле.
 
     Деталь = объект файла (решение владельца): у 3MF это элементы сборки (что
     слайсер показывает отдельно; части одного объекта — вместе), у OBJ/PLY/GLB —
     геометрии сцены, у STL объект один. 3MF читается так, как его печатает
     слайсер (`io.read3mf`, `_as_printed`). Имени может не быть — пустая строка.
+
+    STEP — ОДИН объект: файл покупной детали (разъём, плата) — это одна вещь из
+    многих тел (корпус, выводы), и деталей на столе из неё выйти не должно;
+    тела слиты (`io.step`), что замечено при чтении — в замечаниях объекта.
     """
+    if Path(path).suffix.lower() in _STEP:
+        from datum.io.step import step_trimesh
+
+        mesh, read = step_trimesh(path, **_step_kwargs(tolerance, angular))
+        return [LoadedObject(Path(path).stem, mesh, tuple(read.notes))], []
     if Path(path).suffix.lower() == ".3mf":
         from datum.io.read3mf import read_3mf_objects
 

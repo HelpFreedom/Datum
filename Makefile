@@ -70,6 +70,8 @@ ui: build
 	DATUM_SCENARIO=scripts/ui/sim.cjs DATUM_OUT=$(SCRATCH)/sim.png npm start -- $(SCRATCH)/arm-sim
 	rm -rf $(SCRATCH)/arm-launch && cp -r examples/arm $(SCRATCH)/arm-launch && rm -rf $(SCRATCH)/arm-launch/.datum
 	DATUM_SCENARIO=scripts/ui/sim_launch.cjs DATUM_OUT=$(SCRATCH)/launch.png npm start -- $(SCRATCH)/arm-launch
+	rm -rf $(SCRATCH)/enclosure-air && cp -r examples/enclosure $(SCRATCH)/enclosure-air && rm -rf $(SCRATCH)/enclosure-air/.datum
+	DATUM_SCENARIO=scripts/ui/airflow.cjs DATUM_OUT=$(SCRATCH)/airflow.png npm start -- $(SCRATCH)/enclosure-air
 
 # Сети может не быть: код 2 — «отчёт неполон», и это не «чисто».
 audit:
