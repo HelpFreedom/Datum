@@ -91,6 +91,24 @@ def _model_name(text: str) -> str:
     return re.sub(r"[^A-Za-zА-Яа-яЁё0-9_-]+", "-", text.strip()).strip("-")[:64]
 
 
+def _tolerance_problem(source: Path, tolerance: float | None) -> str:
+    """Допуск разбиения уместен только у STEP и только в 0.001…5 мм.
+
+    У меша сетка уже готова: молча проглоченный допуск человек принял бы за
+    сделанное (отказ называет причину), а крайнее число у STEP отсекается до
+    мешера OpenCASCADE, а не в нём.
+    """
+    if tolerance is None:
+        return ""
+    if source.suffix.lower() not in STEP_SUFFIXES:
+        return (f"tolerance — допуск разбиения STEP; у {source.suffix or 'файла без расширения'} "
+                f"сетка уже готовая, допуск не нужен")
+    if not (0.001 <= float(tolerance) <= 5.0):
+        return (f"tolerance {tolerance!r} мм вне 0.001…5: мельче — миллионы треугольников, "
+                f"крупнее — от формы ничего не остаётся")
+    return ""
+
+
 def _store_model(root: Path, chosen: str, *, source: Path | None, mesh, meta_extra: dict,
                  repair_level: str, keep_largest: bool = True,
                  tolerance: float | None = None) -> dict:
@@ -224,6 +242,9 @@ async def import_model(
         if repair_level not in ("auto", "light", "remesh", "none"):
             return _err(f"repair_level {repair_level!r}: допустимо auto, light, remesh "
                         f"или none")
+        why = _tolerance_problem(source, tolerance)
+        if why:
+            return _err(why)
 
         pr = open_project(project)
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
@@ -299,6 +320,9 @@ async def import_to_bed(
         if repair_level not in ("auto", "light", "remesh", "none"):
             return _err(f"repair_level {repair_level!r}: допустимо auto, light, remesh "
                         f"или none")
+        why = _tolerance_problem(source, tolerance)
+        if why:
+            return _err(why)
         base = _model_name(name or source.stem)
         if not NAME_RE.match(base):
             return _err(f"из {source.name!r} не выходит годного имени; задайте name")

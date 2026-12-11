@@ -60,7 +60,7 @@ async def catalog_search(
                                                        else "")]
         lines += [_item_line(it) for it in items]
         if items:
-            lines.append("  взять в проект: catalog_import source=<источник> path=<путь>")
+            lines.append("  взять в проект: catalog_import source=<источник> item=<путь>")
         lines += [f"  {n}" for n in notes]
         return {"items": [it.as_dict() for it in items], "notes": notes,
                 "report": "\n".join(lines)}
@@ -169,6 +169,10 @@ async def catalog_import(
         from datum.tools.ops_models import FOREIGN_MESH_HEADROOM_MB
         from datum.tools.registry import OPS
 
+        # Крайний допуск — отказ ДО сети: качать файл, чтобы потом отказать, незачем.
+        if tolerance is not None and not 0.001 <= float(tolerance) <= 5.0:
+            return _err(f"tolerance {tolerance!r} мм вне 0.001…5: мельче — миллионы "
+                        f"треугольников, крупнее — от формы ничего не остаётся")
         try:
             local = _fetch(source, item, False)
         except CatalogError as e:

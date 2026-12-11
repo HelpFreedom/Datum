@@ -75,6 +75,12 @@ BASELINE: dict[str, dict] = {
     "print_log": dict(outcome="заметка", text="проба", part="крышка"),
     "sim_run": dict(mechanism="нет", scenario="нет"),
     "sim_stress": dict(mechanism="нет", scenario="нет"),
+    # STEP-допуск у меша — отказ словами; у каталога крайние числа отсекаются
+    # до сети (limit 1…500, tolerance 0.001…5), поэтому в сеть тест не ходит
+    "import_model": dict(path="@MESH"),
+    "import_to_bed": dict(path="@MESH"),
+    "catalog_search": dict(query="usb c"),
+    "catalog_import": dict(source="kicad", item="Connector_USB.3dshapes/нет.step"),
 }
 
 FLOATS = [1e308, -1e308, 1e-300, 0.0, -1.0, 1e9]
