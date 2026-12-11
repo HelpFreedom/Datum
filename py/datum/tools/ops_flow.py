@@ -83,6 +83,9 @@ async def airflow(
     ambient: Annotated[float, Arg(help="температура воздуха комнаты, °C")] = 25.0,
     margin: Annotated[float, Arg(help="слой наружного воздуха вокруг корпуса, мм")] = 10.0,
     k_wall: Annotated[float, Arg(help="теплопроводность стенок, Вт/(м·К): PLA/PETG ≈ 0.2")] = 0.2,
+    copper_layers: Annotated[int, Arg(help="с enclosure: слоёв меди платы — тепло растекается "
+                                           "по ней (0 — голый стеклотекстолит)")] = 2,
+    copper_um: Annotated[float, Arg(help="с enclosure: толщина меди слоя, мкм (1 унция = 35)")] = 35.0,
     max_minutes: Annotated[float, Arg(help="предел времени расчёта, мин")] = 10.0,
 ) -> dict[str, Any]:
     """Посчитать поле, доказать сходимость, нарисовать и показать.
@@ -104,6 +107,8 @@ async def airflow(
                         f"приближение Буссинеска считаны для комнатных условий")
         if step < 0 or margin < 0 or k_wall <= 0:
             return _err("step и margin не бывают отрицательными, k_wall — положительна")
+        if copper_layers < 0 or copper_layers > 32 or not 0 <= copper_um <= 210:
+            return _err("copper_layers — от 0 до 32, copper_um — от 0 до 210 мкм (6 унций)")
         if not 0.2 <= max_minutes <= 60:
             return _err(f"max_minutes {max_minutes:g}: от 0.2 до 60")
         try:
@@ -143,6 +148,7 @@ async def airflow(
                         enc._cache.clear()
                     res = enclosure_airflow(enc, ambient=ambient, step=step or None,
                                             k_wall=k_wall, margin=margin,
+                                            copper_layers=copper_layers, copper_um=copper_um,
                                             time_limit=max_minutes * 60)
                 who = enclosure
             else:

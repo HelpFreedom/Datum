@@ -21,9 +21,16 @@
   упрётся в границу.
 
 ТВЁРДЫЕ ТЕЛА проводят тепло со своим k: стенки — пластик (печатный PLA/PETG
-0.15–0.25 Вт/(м·К), умолчание 0.2), плата — 0.3 (стеклотекстолит ПОПЕРЁК
-слоёв; медь, растекающая тепло вдоль платы, не учтена — снова с запасом),
-корпус компонента — 1.0 (эпоксидный компаунд с выводной рамкой, грубо).
+0.15–0.25 Вт/(м·К), умолчание 0.2), корпус компонента — 1.0 (эпоксидный
+компаунд с выводной рамкой, грубо). Плата — не голый стеклотекстолит (0.3):
+тепло от горячего чипа растекается по МЕДИ. Её k вдоль платы — среднее по
+толщине слоёв, `board_k`: два слоя по 35 мкм на 1.6 мм дают ≈ 17 Вт/(м·К).
+Сетка изотропна, поэтому это k и поперёк — там ошибка мала: 1.6 мм поперёк
+почти не сопротивляются по сравнению с воздухом у поверхности. Медь
+считается сплошной заливкой; редкие дорожки проводят меньше — тогда слоёв
+меньше (`copper_layers`) или тоньше медь. Плата тоньше шага сетки ложится
+в целый слой ячеек — k пересчитывается на толщину слоя (`Body.thickness`),
+чтобы проводимость вдоль платы (k·толщина) осталась настоящей.
 Тепло компонента выделяется равномерно по его объёму. Температура самого
 компонента в отчёте — грубая (компонент из нескольких ячеек); точная
 температура кристалла — по даташиту: θJA, θJC, а не по этой сетке.
@@ -38,7 +45,7 @@ import numpy as np
 
 from datum.flow.solver import FlowError, Problem, Solution, air_properties, rayleigh, solve
 
-__all__ = ["Body", "Source", "AirflowResult", "airflow", "enclosure_airflow"]
+__all__ = ["Body", "Source", "AirflowResult", "airflow", "enclosure_airflow", "board_k"]
 
 #: Предел ячеек: матрица давления раскладывается целиком (`splu`), и на
 #: 400 тысячах ячеек это уже около гигабайта. Больше — шаг крупнее.
@@ -51,6 +58,29 @@ class Body:
     name: str
     solid: object
     k: float
+    #: Настоящая толщина листа, мм (плата). Растр кладёт лист в целые слои
+    #: ячеек; k пересчитывается так, чтобы k·толщина вдоль листа сохранилась.
+    thickness: float | None = None
+
+
+#: Теплопроводность меди и стеклотекстолита FR-4 поперёк слоёв, Вт/(м·К).
+K_COPPER, K_FR4 = 385.0, 0.3
+
+
+def board_k(thickness_mm: float = 1.6, copper_layers: int = 2,
+            copper_um: float = 35.0) -> float:
+    """Эффективная k платы ВДОЛЬ слоёв: медь и FR-4 параллельно, по толщине.
+
+    1 унция = 35 мкм. Два слоя на 1.6 мм ≈ 17 Вт/(м·К), четыре ≈ 34.
+    """
+    if thickness_mm <= 0:
+        raise FlowError(f"толщина платы {thickness_mm:g} мм")
+    if copper_layers < 0 or copper_um < 0:
+        raise FlowError("слоёв меди и её толщины не бывает меньше нуля")
+    cu = copper_layers * copper_um / 1000.0
+    if cu >= thickness_mm:
+        raise FlowError(f"меди {cu:g} мм — не меньше толщины платы {thickness_mm:g} мм")
+    return (cu * K_COPPER + (thickness_mm - cu) * K_FR4) / thickness_mm
 
 
 @dataclass
@@ -130,6 +160,35 @@ def _mask_of(solid, origin, step, shape) -> np.ndarray:
     return out
 
 
+def _sheet_mask(solid, origin, step, shape) -> np.ndarray:
+    """Лист тоньше шага, не задевший ни одного центра ячейки, — в слой его середины.
+
+    Иначе плата 1.6 мм при шаге 2 мм могла бы целиком выпасть из сетки, и
+    тепло компонентов осталось бы без растекания.
+    """
+    from datum.geom.measure import bbox, section_xy
+    from datum.geom.voxel import _raster
+
+    nx, ny, nz = shape
+    lo, hi = bbox(solid)
+    z = (lo[2] + hi[2]) / 2
+    out = np.zeros(shape, dtype=bool)
+    kz = int((z - origin[2]) // step)
+    if 0 <= kz < nz:
+        sec = section_xy(solid, z)
+        if sec is not None and not sec.is_empty:
+            out[:, :, kz] = _raster(sec, origin, nx, ny, step)
+    return out
+
+
+def _cell_k(b: Body, m: np.ndarray, step: float) -> float:
+    """k в ячейках тела: у листа — пересчёт на толщину слоя ячеек в растре."""
+    if not b.thickness or not m.any():
+        return b.k
+    layers = m.sum() / max(int(m.any(axis=2).sum()), 1)
+    return b.k * b.thickness / (layers * step)
+
+
 def _box_mask(box, origin, step, shape) -> np.ndarray:
     axes = [origin[a] + (np.arange(shape[a]) + 0.5) * step for a in range(3)]
     sel = [(axes[a] >= min(box[a], box[a + 3])) & (axes[a] <= max(box[a], box[a + 3]))
@@ -193,10 +252,12 @@ def airflow(bodies: list[Body], sources: list[Source], *, ambient: float = 25.0,
     notes: list[str] = []
     for b in bodies:
         m = _mask_of(b.solid, origin, step, shape)
+        if not m.any() and b.thickness:
+            m = _sheet_mask(b.solid, origin, step, shape)
         if not m.any():
             notes.append(f"{b.name}: тело не попало ни в одну ячейку — тоньше шага {step:g} мм")
         solid |= m
-        k[m] = b.k
+        k[m] = _cell_k(b, m, step)
     masks = {}
     for s in sources:
         m = (_box_mask(s.box, origin, step, shape) if s.box is not None
@@ -280,13 +341,17 @@ def G_BETA(air: dict) -> float:
 
 
 def enclosure_airflow(enc, *, ambient: float = 25.0, step: float | None = None,
-                      k_wall: float = 0.2, k_board: float = 0.3, k_component: float = 1.0,
+                      k_wall: float = 0.2, k_board: float | None = None,
+                      copper_layers: int = 2, copper_um: float = 35.0,
+                      k_component: float = 1.0,
                       margin: float = 10.0, top_margin: float | None = None,
                       time_limit: float = 600.0, progress=None) -> AirflowResult:
     """Поле воздуха в корпусе `datum.std.enclosure.Enclosure`.
 
     Тела — основание и крышка (пластик `k_wall`), плата с компонентами
-    (`k_board`); источники — компоненты с `watts > 0`. Щели вентиляции и
+    (`k_board`; по умолчанию — медь `copper_layers` слоёв по `copper_um` мкм,
+    см. `board_k`); источники — компоненты с мощностью больше нуля (вилка
+    мощности берётся верхом — с запасом). Щели вентиляции и
     проёмы портов — это просто дырки в стенках, сетка их видит сама.
 
     Шаг по умолчанию — 2 мм или тоньше самой тонкой стенки: стенка тоньше
@@ -298,14 +363,16 @@ def enclosure_airflow(enc, *, ambient: float = 25.0, step: float | None = None,
         raise FlowError(f"шаг {step:g} мм крупнее самой тонкой стенки корпуса {walls:g} мм: "
                         f"стенка может выпасть из сетки, и воздух потечёт сквозь неё. "
                         f"Возьмите шаг не крупнее {walls:g} мм")
-    hot = [c for c in enc.board.components if c.watts > 0]
+    hot = [c for c in enc.board.components if c.watts_band[1] > 0]
     if not hot:
         raise FlowError("ни у одного компонента платы не задана мощность (watts) — "
                         "нечему греть воздух")
     comps = enc.component_solids()
+    t = enc.board.thickness
+    kb = board_k(t, copper_layers, copper_um) if k_board is None else k_board
     bodies = [Body("корпус", enc.base(), k_wall), Body("крышка", enc.lid(), k_wall),
-              Body("плата", enc.board_solid(), k_board)]
-    sources = [Source(c.name, c.watts, solid=comps[c.name]) for c in hot]
+              Body("плата", enc.board_solid(), kb, thickness=t)]
+    sources = [Source(c.name, c.watts_band[1], solid=comps[c.name]) for c in hot]
     iw, idp, _ = enc.inner
     inside = (-iw / 2, -idp / 2, enc.floor, iw / 2, idp / 2, enc.z_lid)
     return airflow(bodies, sources, ambient=ambient, step=step, margin=margin,

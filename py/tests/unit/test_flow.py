@@ -90,3 +90,89 @@ def test_closed_box_agrees_with_lumped_model_in_order():
     lo, hi = opt.value - 25.0, pess.value - 25.0
     assert 0.5 * lo <= rise <= 2 * hi, (rise, lo, hi)
     assert res.stats["heat"]["balance"] < 0.05
+
+
+def test_board_k_counts_copper_along_the_board():
+    """Два слоя по 35 мкм на 1.6 мм ≈ 17 Вт/(м·К); без меди — стеклотекстолит."""
+    from datum.flow.enclosure import K_FR4, board_k
+
+    assert 16.5 < board_k(1.6, 2, 35) < 17.5
+    assert 33 < board_k(1.6, 4, 35) < 35
+    assert board_k(1.6, 0) == pytest.approx(K_FR4)
+    with pytest.raises(FlowError):
+        board_k(0.05, 2, 35)
+
+
+def test_thin_sheet_keeps_conductance_along_itself():
+    """Лист 1.6 мм в слое ячеек 2 мм: k·толщина вдоль листа — настоящая."""
+    from datum.flow.enclosure import Body, _cell_k, _sheet_mask
+    from datum.geom.prims import box
+
+    sheet = box(0, 20, 0, 20, 0.3, 1.9)          # центры ячеек при шаге 2 — на z=1
+    m = _sheet_mask(sheet, (0.0, 0.0, -2.0), 2.0, (10, 10, 3))
+    assert m[:, :, 1].all() and not m[:, :, (0, 2)].any()
+    b = Body("плата", sheet, 17.0, thickness=1.6)
+    assert _cell_k(b, m, 2.0) * 2.0 == pytest.approx(17.0 * 1.6)
+    assert _cell_k(Body("стенка", sheet, 0.2), m, 2.0) == 0.2
+
+
+def test_sheet_missing_every_cell_centre_still_lands_in_the_grid():
+    from datum.flow.enclosure import _mask_of, _sheet_mask
+    from datum.geom.prims import box
+
+    sheet = box(0, 20, 0, 20, 0.2, 0.9)          # между центрами z=-1 и z=1
+    grid = ((0.0, 0.0, -2.0), 2.0, (10, 10, 2))
+    assert not _mask_of(sheet, *grid).any()
+    assert _sheet_mask(sheet, *grid)[:, :, 1].all()
+
+
+def test_solid_relax_gives_steady_conduction_between_known_air():
+    """Брусок тела между двумя ячейками воздуха 0 и 10 °C: линейный профиль."""
+    from datum.flow.solver import _Grid, _SolidRelax
+
+    n = 8
+    solid = np.zeros((n, 1, 1), bool)
+    solid[1:-1] = True
+    k = np.where(solid, 5.0, 0.026)
+    air = air_properties(25.0)
+    p = Problem(solid=solid, h=1e-3, k=k, q=np.zeros(solid.shape), nu=air["nu"],
+                alpha=air["alpha"], rho_c=air["rho_c"], gbeta=0.0, t_ref=0.0,
+                bc={f: ("insulated", 0.0) for f in ("x-", "x+", "y-", "y+", "z-", "z+")},
+                t_init=0.0)
+    T = np.zeros(solid.shape)
+    T[-1] = 10.0
+    out = _SolidRelax(_Grid(p))(T)[:, 0, 0]
+    inner = out[1:-1]
+    assert np.all(np.diff(inner) > 0)                     # монотонно от холодного к горячему
+    assert np.allclose(np.diff(inner), np.diff(inner)[0])  # линейно внутри бруска
+    assert out[0] == 0.0 and out[-1] == 10.0              # воздух не тронут
+
+
+def test_solid_relax_does_not_change_the_answer():
+    """Замена тел установившимися ускоряет, но стационар тот же."""
+    from datum.flow.enclosure import Body, Source, airflow
+    from datum.geom.booleans import diff
+    from datum.geom.prims import box
+
+    a, wall = 24.0, 3.0
+    shell = diff(box(-a / 2, a / 2, -a / 2, a / 2, 0, a),
+                 [box(-a / 2 + wall, a / 2 - wall, -a / 2 + wall, a / 2 - wall, wall, a - wall)])
+    plate = box(-6, 6, -6, 6, wall, wall + 3)
+    runs = {}
+    import datum.flow.enclosure as fe
+    from datum.flow import solver
+
+    real = solver.solve
+    for every in (0, 10):
+        fe.solve = lambda prob, every=every, **kw: real(prob, relax_every=every, **kw)
+        try:
+            res = airflow([Body("коробка", shell, 0.2), Body("пластина", plate, 20.0)],
+                          [Source("нагреватель", 0.2, box=(-2, -2, wall + 3, 2, 2, wall + 6))],
+                          ambient=25.0, step=3.0, margin=9.0, top_margin=12.0, time_limit=240)
+        finally:
+            fe.solve = real
+        assert res.usable, res.report()
+        runs[every] = res
+    slow, fast = runs[0].stats, runs[10].stats
+    assert fast["t_air_mean"] == pytest.approx(slow["t_air_mean"], abs=0.05 * (slow["t_air_mean"] - 25))
+    assert runs[10].solution.steps <= runs[0].solution.steps

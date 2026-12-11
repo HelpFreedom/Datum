@@ -350,6 +350,97 @@ def _velocity_rhs(g: _Grid, U, T) -> list:
     return out
 
 
+class _SolidRelax:
+    """Установившаяся теплопроводность ВНУТРИ тел при текущем воздухе вокруг.
+
+    Зачем. Псевдотеплоёмкость тел (см. описание модуля) уравнивает скорость
+    прогрева ячейки тела и воздуха, но не длину пути: тепло от чипа по плате
+    с медью идёт через десятки ячеек, и явный шаг тянет его туда десятки
+    тысяч шагов — дольше, чем устанавливается сам воздух. Поэтому время от
+    времени температура всех тел ставится сразу установившейся: уравнение
+    теплопроводности по ячейкам тел, где соседние ячейки воздуха — известная
+    температура, а грани области — свои условия. Матрица постоянна (k не
+    меняется) и раскладывается один раз.
+
+    Стационар задачи — неподвижная точка этой замены: в стационаре на гранях
+    тел скорость ноль, тепло в теле идёт только теплопроводностью, и ровно это
+    уравнение и выполняется. Поэтому ответ от замены не меняется, меняется
+    только число шагов до него.
+    """
+
+    def __init__(self, g: "_Grid"):
+        import scipy.sparse as sp
+        from scipy.sparse.linalg import splu
+
+        p = g.p
+        self.mask = p.solid.copy()
+        self.n = int(self.mask.sum())
+        if not self.n:
+            return
+        idx = -np.ones(g.shape, dtype=np.int64)
+        idx[self.mask] = np.arange(self.n)
+        h = p.h
+        rows, cols, vals = [], [], []
+        diag = np.zeros(self.n)
+        self.links = []                   # (номер ячейки тела, индексы соседа-воздуха, проводимость)
+        self.bound = np.zeros(self.n)     # вклад граней области с заданной температурой
+        for a in g.axes:
+            lo = [slice(None)] * 3
+            hi = [slice(None)] * 3
+            lo[a], hi[a] = slice(None, -1), slice(1, None)
+            kf = g.kf[a] / (h * h)
+            i0, i1 = idx[tuple(lo)], idx[tuple(hi)]
+            s0, s1 = self.mask[tuple(lo)], self.mask[tuple(hi)]
+            both = s0 & s1
+            c = kf[both]
+            a0, a1 = i0[both], i1[both]
+            rows += [a0, a1, a0, a1]
+            cols += [a1, a0, a0, a1]
+            vals += [-c, -c, c, c]
+            # Тело рядом с воздухом: воздух — известная температура.
+            shape_lo = [np.arange(n) for n in i0.shape]
+            grids = np.meshgrid(*shape_lo, indexing="ij")
+            for solid_side, other in ((s0 & ~s1, 1), (s1 & ~s0, 0)):
+                cell = i0[solid_side] if other == 1 else i1[solid_side]
+                pos = [gr[solid_side] for gr in grids]
+                if other == 1:
+                    pos[a] = pos[a] + 1
+                cond = kf[solid_side]
+                np.add.at(diag, cell, cond)
+                self.links.append((cell, tuple(pos), cond))
+            for side, face in ((0, FACES[2 * a]), (1, FACES[2 * a + 1])):
+                kind, tb = p.bc.get(face, ("insulated", 0.0))
+                if kind != "wall":
+                    continue
+                sl = [slice(None)] * 3
+                sl[a] = slice(0, 1) if side == 0 else slice(-1, None)
+                on = self.mask[tuple(sl)]
+                cell = idx[tuple(sl)][on]
+                cond = p.k[tuple(sl)][on] * 2 / (h * h)
+                np.add.at(diag, cell, cond)
+                np.add.at(self.bound, cell, cond * tb)
+        rows.append(np.arange(self.n))
+        cols.append(np.arange(self.n))
+        vals.append(diag)
+        A = sp.csc_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))),
+                          shape=(self.n, self.n))
+        # Тело, не касающееся ни воздуха, ни стенки области, — вырожденная
+        # матрица; такого в корпусе нет, но падать из-за него нельзя.
+        A = A + sp.identity(self.n, format="csc") * 1e-12 * float(abs(diag).max() or 1.0)
+        self.lu = splu(A, permc_spec="COLAMD")
+        self.q = p.q[self.mask]
+
+    def __call__(self, T: np.ndarray) -> np.ndarray:
+        if not self.n:
+            return T
+        b = self.q + self.bound
+        for cell, pos, cond in self.links:
+            np.add.at(b, cell, cond * T[pos])
+        out = T.copy()
+        out[self.mask] = self.lu.solve(b)
+        return out
+
+
 def _heat(g: _Grid, U, T, *, want_faces: bool = False):
     """Производная температуры (К/с) и, по желанию, потоки тепла через грани области, Вт."""
     p = g.p
@@ -393,7 +484,7 @@ def _heat(g: _Grid, U, T, *, want_faces: bool = False):
 def solve(p: Problem, *, max_steps: int = 200_000, time_limit: float = 600.0,
           tol: float = 1e-4, balance_tol: float = 0.01, check_every: int = 50,
           cfl: float = 0.8, window: int = 30, spread_tol: float = 0.03,
-          progress=None) -> Solution:
+          relax_every: int = 10, progress=None) -> Solution:
     """Идти псевдовременем до стационара или до предела шагов/времени.
 
     Результат всегда возвращается — с честным статусом: поле, не дошедшее до
@@ -410,6 +501,11 @@ def solve(p: Problem, *, max_steps: int = 200_000, time_limit: float = 600.0,
     размахом в заметках. Это не стационар, и так и сказано; но средняя
     температура при размахе в проценты — честный инженерный ответ. Размах
     больше — `unconverged`, поля ответом нет.
+
+    Каждые `relax_every` проверок, пока среднее не копится, температура тел
+    ставится установившейся при текущем воздухе (`_SolidRelax`): иначе тепло
+    по плате с медью шло бы через десятки ячеек дольше, чем устанавливается
+    воздух. 0 — без этого.
     """
     started = time.perf_counter()
     g = _Grid(p)
@@ -433,6 +529,7 @@ def solve(p: Problem, *, max_steps: int = 200_000, time_limit: float = 600.0,
     dt = cfl * h * h / (2 * ndim * g.D)
     since = 0.0
     mean = None                            # накопитель среднего (см. «колеблющееся течение»)
+    relax = _SolidRelax(g) if relax_every and p.solid.any() else None
     for step in range(1, max_steps + 1):
         if step % 10 == 1:
             speed = sum(float(np.abs(U[a]).max()) for a in g.axes)
@@ -496,6 +593,9 @@ def solve(p: Problem, *, max_steps: int = 200_000, time_limit: float = 600.0,
                             "net": q_src - out, "faces": faces})
             if progress is not None:
                 progress(history[-1])
+            if (relax is not None and mean is None and len(history) % relax_every == 0
+                    and not (rT < tol and ru < tol and balance < balance_tol)):
+                T = relax(T)
             T_prev, U_prev, since = T.copy(), [None if x is None else x.copy() for x in U], 0.0
             if rT < tol and ru < tol and balance < balance_tol:
                 status = "converged"
