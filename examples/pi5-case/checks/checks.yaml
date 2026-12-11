@@ -1,0 +1,26 @@
+- id: корпус.целостность
+  use: single_body
+  args: {part: "@корпус"}
+- id: корпус.на_столе
+  use: bbox_fits
+  args: {part: "@корпус"}
+- id: крышка.целостность
+  use: single_body
+  args: {part: "@крышка"}
+- id: крышка.на_столе
+  use: bbox_fits
+  args: {part: "@крышка"}
+# Крышка печатается вверх дном (print_up -Z): губка и бобышки сверху, и
+# поддержки ей не нужны вовсе.
+- id: крышка.поддержки
+  use: support_volume
+  args: {part: "@крышка", max_volume: 1.0}
+- id: плата.в_корпусе
+  use: no_intersection
+  args: {a: "@корпус", b: "@плата"}
+- id: плата.под_крышкой
+  use: no_intersection
+  args: {a: "@крышка", b: "@плата"}
+- id: крышка.на_корпусе
+  use: no_intersection
+  args: {a: "@корпус", b: "@крышка"}
