@@ -1,5 +1,5 @@
 /**
- * Терминал системного Claude Code или Codex. У каждого свой CLI, настройки
+ * Терминал системного Claude Code, Codex или Hermes. У каждого свой CLI, настройки
  * и авторизация. Временный MCP подключается к серверу открытого проекта.
  */
 import { spawn as ptySpawn, type IPty } from "node-pty";
@@ -12,7 +12,7 @@ import { Backlog } from "./backlog";
 import { agentArgs, pluginDir } from "./plugin";
 import { proxyEnvironment, type AgentKind, type AgentSettings } from "./agent-settings";
 
-export const AGENT_LABELS: Record<AgentKind, string> = { claude: "Claude Code", codex: "Codex" };
+export const AGENT_LABELS: Record<AgentKind, string> = { claude: "Claude Code", codex: "Codex", hermes: "Hermes Agent" };
 const MCP_ARGS = ["-m", "datum.cli", "mcp", "--stdio"];
 
 export interface AgentEndpoint {
@@ -76,6 +76,12 @@ export class Agent {
   private prepare(endpoint: AgentEndpoint, kind: AgentKind, command: string): ReturnType<typeof agentArgs> {
     const base = process.env.XDG_RUNTIME_DIR || os.tmpdir();
     this.dir = fs.mkdtempSync(path.join(base, "datum-agent-"));
+    if (kind === "hermes") {
+      // Проверка и согласие — в терминале, а не в главном потоке Electron.
+      // Сервер проекта находится по пути; Hermes не получает токен окна.
+      return { ok: true, args: ["-I", "-m", "datum.tools.hermes_adapter", command,
+        path.join(this.dir, "context.json"), pluginDir] };
+    }
     const handshake = path.join(this.dir, "handshake.json");
     fs.writeFileSync(
       handshake,
@@ -124,7 +130,7 @@ export class Agent {
       return { ok: true, kind: this.provider, backlog: this.backlog.text() };
     }
     if (attachOnly) return { ok: false, error: "Сеанс агента завершился." };
-    const variable = kind === "claude" ? "DATUM_CLAUDE" : "DATUM_CODEX";
+    const variable = { claude: "DATUM_CLAUDE", codex: "DATUM_CODEX", hermes: "DATUM_HERMES" }[kind];
     const command = findAgent(kind, variable);
     if (!command) {
       return {
@@ -164,7 +170,7 @@ export class Agent {
         this.cleanup();
         return launch;
       }
-      pty = ptySpawn(kind === "codex" ? pythonExe : command, launch.args, {
+      pty = ptySpawn(kind === "claude" ? command : pythonExe, launch.args, {
         name: "xterm-256color",
         cols: Math.max(20, size.cols),
         rows: Math.max(5, size.rows),
