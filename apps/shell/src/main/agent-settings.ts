@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-export type AgentKind = "claude" | "codex";
+export type AgentKind = "claude" | "codex" | "hermes";
 
 export interface AgentSettings {
   kind: AgentKind;
@@ -27,7 +27,7 @@ function settingsFile(env: NodeJS.ProcessEnv): string {
 function checkedSettings(data: unknown): AgentSettings {
   if (!data || typeof data !== "object") throw new Error("Ожидались настройки агента.");
   const { kind, proxy } = data as Record<string, unknown>;
-  if (kind !== "claude" && kind !== "codex") throw new Error("Неизвестный агент.");
+  if (kind !== "claude" && kind !== "codex" && kind !== "hermes") throw new Error("Неизвестный агент.");
   if (proxy === null) return { kind, proxy };
   if (typeof proxy !== "string") throw new Error("Укажите адрес прокси.");
   const address = proxy.trim();

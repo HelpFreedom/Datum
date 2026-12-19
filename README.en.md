@@ -13,8 +13,8 @@ decide when it is done.
 Datum is built for the agent. Its operations are the agent's tools; checks
 report a reason in words, not just "red"; the window is a shared workspace
 where the agent sees what you see and can show you a part, a section or the
-place where two parts collide. Run [Claude Code](https://claude.com/claude-code)
-or [Codex](https://developers.openai.com/codex/cli/) in the window.
+place where two parts collide. Run [Claude Code](https://claude.com/claude-code),
+[Codex](https://developers.openai.com/codex/cli/) or [Hermes Agent](integrations/hermes/README.md) in the window.
 
 ![Datum: robot arm simulation with a load map and checks](docs/media/demo.gif)
 
@@ -80,22 +80,25 @@ or [Codex](https://developers.openai.com/codex/cli/) in the window.
 ## The agent
 
 Open “Настройки агента” (Agent settings) in the bottom panel and choose
-Claude Code or Codex. You can use the proxy from your environment, connect
+Claude Code, Codex or Hermes Agent. You can use the proxy from your environment, connect
 directly, or enter an HTTP(S) proxy address with a port. These settings apply
 across projects when you next start the agent.
 
-Both CLIs use their own sign-in and run in the open project's directory.
-MCP gives both access to Datum operations and the window, including selection,
+All three CLIs use their own sign-in and run in the open project's directory.
+MCP gives them access to Datum operations and the window, including selection,
 camera, measurements, and showing parts or sections. When launched from Datum,
-both agents get the design skill, the decision log summary, and the independent
+Claude Code and Codex get the design skill, the decision log summary, and the independent
 critic. For an audit, use `/datum:audit` in Claude Code or type `Datum audit` in
 Codex. Other clients can connect with
-`datum mcp --stdio`.
+`datum mcp --stdio`. Hermes asks before adding Datum MCP and loads the design guide
+and project summary for this session. Approve the datum-critic plugin on first launch.
+It continues an unreviewed export turn using the same bounded policy as Claude Code.
+See [Hermes setup and limitations](integrations/hermes/README.md).
 
 ## Installation
 
 Requirements: Linux, Python 3.11, Node.js 22.12+ with npm, a C++ compiler and
-`make` (for the terminal's native module), and either Claude Code or Codex
+`make` (for the terminal's native module), and Claude Code, Codex or Hermes Agent
 on `PATH` and signed in. Optional: ElegooSlicer for slicing from Datum.
 
 ```sh

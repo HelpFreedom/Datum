@@ -1,0 +1,5 @@
+name: datum-critic
+version: 1.0.0
+description: "Datum desktop: continue after unreviewed exports, including MCP-only turns."
+hooks:
+  - pre_llm_call

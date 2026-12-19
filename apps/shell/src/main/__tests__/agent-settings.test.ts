@@ -10,6 +10,13 @@ beforeEach(() => { config = fs.mkdtempSync(path.join(os.tmpdir(), "datum-setting
 afterEach(() => fs.rmSync(config, { recursive: true, force: true }));
 
 describe("настройки агента", () => {
+  it("сохраняет и загружает Hermes", () => {
+    const env = { XDG_CONFIG_HOME: config };
+    const settings = { kind: "hermes", proxy: null };
+    expect(saveAgentSettings(settings, env)).toEqual({ ok: true, settings });
+    expect(loadAgentSettings(env)).toEqual(settings);
+  });
+
   it("запоминает выбранный агент и адрес с портом, включая стандартный порт", () => {
     const env = { XDG_CONFIG_HOME: config };
     expect(loadAgentSettings(env)).toEqual({ kind: "claude", proxy: null });

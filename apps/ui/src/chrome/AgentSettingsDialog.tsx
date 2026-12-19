@@ -83,6 +83,7 @@ export function AgentSettingsDialog({ onClose }: { onClose: () => void }) {
           <select value={kind} disabled={!loaded || saving} onChange={(event) => setKind(event.target.value as AgentKind)}>
             <option value="claude">{AGENT_LABELS.claude}</option>
             <option value="codex">{AGENT_LABELS.codex}</option>
+            <option value="hermes">{AGENT_LABELS.hermes}</option>
           </select>
         </label>
         <label>
@@ -101,6 +102,10 @@ export function AgentSettingsDialog({ onClose }: { onClose: () => void }) {
               placeholder="http://127.0.0.1:10808" spellCheck={false} disabled={saving}
             />
           </label>
+        )}
+        {kind === "hermes" && (
+          <div className="sub">Нужен настроенный Hermes CLI. При первом запуске подтвердите подключение
+            Datum MCP и установку плагина критика в терминале. Открывайте только доверенные проекты: возможен запуск Python.</div>
         )}
         <div className="sub">Настройки применятся при следующем запуске агента.</div>
         {problem && <div className="alert" role="alert">{problem}</div>}

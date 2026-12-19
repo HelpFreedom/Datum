@@ -22,7 +22,6 @@ interface FakePty {
 }
 const spawned: FakePty[] = [];
 let spawnError: Error | null;
-
 vi.mock("node-pty", () => ({
   spawn: (command: string, args: string[], options: FakePty["options"]) => {
     if (spawnError) throw spawnError;
@@ -50,6 +49,7 @@ const endpoint = { port: 1, token: "t", project: "/tmp" };
 const size = { cols: 80, rows: 24 };
 const claude = { kind: "claude", proxy: null } as const;
 const codex = { kind: "codex", proxy: "http://127.0.0.1:8765" } as const;
+const hermes = { kind: "hermes", proxy: null } as const;
 let runtime = "";
 const saved = { ...process.env };
 
@@ -60,6 +60,7 @@ beforeEach(() => {
   process.env.XDG_RUNTIME_DIR = runtime;
   process.env.DATUM_CLAUDE = "/bin/sh";               // существует; не запускается
   process.env.DATUM_CODEX = "/bin/sh";
+  process.env.DATUM_HERMES = "/bin/sh";
 });
 afterEach(() => {
   process.env = { ...saved };
@@ -72,6 +73,39 @@ const sessionFiles = () => fs.readdirSync(runtime).flatMap((dir) => {
 });
 
 describe("агент", () => {
+  it("запускает Hermes в каталоге проекта без токена и флагов обхода разрешений", () => {
+    process.env.DATUM_HANDSHAKE = "/tmp/old";
+    process.env.HERMES_HOME = "/some/profile";
+    const agent = new Agent();
+    const project = { ...endpoint, token: "secret-token-fixture", project: "/tmp/деталь с пробелом" };
+    expect(agent.start(project, size, () => {}, () => {}, hermes)).toEqual({ ok: true, kind: "hermes" });
+    const [pty] = spawned;
+    expect(pty.command).toBe(pythonExe);
+    expect(pty.args).toEqual(["-I", "-m", "datum.tools.hermes_adapter", "/bin/sh",
+      expect.any(String), pluginDir]);
+    const context = pty.args[4];
+    expect(path.dirname(path.dirname(context))).toBe(runtime);
+    expect(fs.statSync(path.dirname(context)).mode & 0o777).toBe(0o700);
+    expect(pty.args.join(" ")).not.toContain(project.token);
+    fs.writeFileSync(context, "[]");
+    expect(pty.options.cwd).toBe(project.project);
+    expect(pty.options.env.HERMES_HOME).toBe("/some/profile");
+    expect(pty.options.env.DATUM_HANDSHAKE).toBeUndefined();
+    expect(JSON.stringify(pty.options.env)).not.toContain(project.token);
+    expect(sessionFiles()).toEqual([context]);
+    pty.exit(0);
+    expect(fs.readdirSync(runtime)).toEqual([]);
+    expect(agent.running).toBe(false);
+  });
+
+  it("сообщает об отсутствии указанного Hermes без создания сеанса", () => {
+    process.env.DATUM_HERMES = path.join(runtime, "missing");
+    expect(new Agent().start(endpoint, size, () => {}, () => {}, hermes)).toEqual({
+      ok: false, error: "Hermes Agent не найден. Установите CLI или укажите путь через DATUM_HERMES.",
+    });
+    expect(spawned).toEqual([]);
+    expect(fs.readdirSync(runtime)).toEqual([]);
+  });
   it("поздний выход остановленного claude не трогает новый", () => {
     const agent = new Agent();
     const exits: number[] = [];
