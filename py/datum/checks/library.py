@@ -28,7 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from datum.checks import (analysis, assembly, contact, dfam, fem, fit, layers, machine, motion, printing, sim, topology)
+from datum.checks import (analysis, assembly, contact, dfam, fem, fit, layers, machine, motion, printing, sim, thermal, topology)
 
 __all__ = ["LibraryEntry", "LIBRARY", "resolve_args", "PartRef", "PartFnRef"]
 
@@ -163,6 +163,26 @@ LIBRARY: dict[str, LibraryEntry] = {e.name: e for e in [
                    "проверка так и говорит и вердикта не выносит."),
     _entry("tipping_margin", analysis.tipping_margin, solid=("part",), group="analysis",
            assumes="Опрокидывание КВАЗИСТАТИЧЕСКОЕ: толчок, удар и ускорение не учтены. Доля бокового усилия `lateral_frac` — догадка, объявляйте параметром."),
+    # тепло: свойства пластика и теплоотдача — аргументами, ответ — вилкой
+    _entry("enclosure_thermal", thermal.enclosure_thermal, solid=("part",), group="thermal",
+           assumes="Воздух внутри перемешан — один тепловой узел: горячая точка над "
+                   "платой не видна, предел задаётся для воздуха с вычтенным перегревом "
+                   "компонента. Режим установившийся; h — диапазон естественной "
+                   "конвекции с линеаризованным излучением, обдув вентилятором и солнце "
+                   "не учтены. Площадь по выпуклой оболочке чуть завышает отдачу у "
+                   "корпуса с глубокими углублениями. Щели — пара нижних и верхних "
+                   "поровну, тяга по разносу высот; щели на одной высоте не считаются. "
+                   "Вентилятор (fan_flow) — прямая кривая по паспорту против квадратичного "
+                   "сопротивления щелей, воздух на выходе равен воздуху внутри, тяга при "
+                   "нём не считается; без fan_pressure берётся свободный расход (верхняя оценка)."),
+    _entry("component_temperature", thermal.component_temperature, solid=("part",), many=True,
+           group="thermal",
+           assumes="T_чипа = T_воздуха + P·θ: θ — паспортное или замеренное сопротивление "
+                   "кристалл→воздух корпуса, оно ЗАВИСИТ от обдува и меди платы, поэтому "
+                   "вилкой. Воздух — та же модель одного перемешанного узла, что у "
+                   "enclosure_thermal: локальная струя вентилятора на чип не учтена (сторона "
+                   "запаса). Наименьший вентилятор — рабочий расход через имеющиеся щели; "
+                   "его напор надо сверить с кривой паспорта. Режим установившийся."),
     # детали машин: все виды отказа, а не один
     _entry("pin_joint", machine.pin_joint, many=True, group="machine",
            assumes="Ось в вилке, два среза, нагрузка статическая. Срез и смятие — СРЕДНИЕ напряжения против табличных [τ] и [σсм] (таблицы даны под средний расчёт); изгиб — как балка между щеками. Допускаемые — параметрами: у печатной проушины они свои."),

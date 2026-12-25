@@ -31,6 +31,30 @@ from datum.tools.registry import Arg, op
 #: всё ещё предел, а не вся память машины.
 FOREIGN_MESH_HEADROOM_MB = 4096
 
+#: Расширения точных моделей: разбиваются на треугольники при импорте (`io.step`).
+STEP_SUFFIXES = (".step", ".stp")
+
+#: Пояснение к допуску разбиения — одно на обе операции импорта.
+_TOL_HELP = ("только для STEP: допуск разбиения на треугольники, мм (0.001…5); пусто — "
+             "0.05")
+
+
+def _origin_lines(meta_extra: dict) -> list[str]:
+    """Строки отчёта о происхождении и лицензии модели из каталога."""
+    origin = meta_extra.get("origin") or {}
+    if not origin:
+        return []
+    return [f"  источник: {origin.get('source_title', origin.get('source'))} — {origin.get('url')}",
+            f"  ЛИЦЕНЗИЯ: {origin.get('license')}. {origin.get('attribution', '')}".rstrip()]
+
+
+def _step_lines(meta: dict) -> list[str]:
+    step = meta.get("step")
+    if not step:
+        return []
+    return [f"  STEP: разбит с допуском {step['tolerance_mm']:g} мм, тел {step['bodies']}, "
+            f"единица файла — {step['file_unit']}"]
+
 
 @op("mesh_diagnose", cli_name="diagnose", group="меши",
     isolate=True, memory_headroom_mb=FOREIGN_MESH_HEADROOM_MB,
@@ -39,7 +63,7 @@ FOREIGN_MESH_HEADROOM_MB = 4096
              "полости, дыры и неманифольдные рёбра. Делать это до любой работы "
              "с чужой моделью."))
 async def mesh_diagnose(
-    path: Annotated[str, Arg(help="файл STL/3MF/OBJ/PLY", metavar="ФАЙЛ")],
+    path: Annotated[str, Arg(help="файл STL/3MF/OBJ/PLY/STEP", metavar="ФАЙЛ")],
 ) -> dict[str, Any]:
     from datum.geom.repair import diagnose, load_mesh
 
@@ -53,6 +77,12 @@ async def mesh_diagnose(
     return _guard(run)
 
 
+def _read_meta(folder: Path) -> dict:
+    import json
+
+    return json.loads((Path(folder) / "meta.json").read_text(encoding="utf-8"))
+
+
 def _model_name(text: str) -> str:
     """Имя модели из имени файла или объекта: пробелы и точки — в дефис.
 
@@ -61,8 +91,27 @@ def _model_name(text: str) -> str:
     return re.sub(r"[^A-Za-zА-Яа-яЁё0-9_-]+", "-", text.strip()).strip("-")[:64]
 
 
+def _tolerance_problem(source: Path, tolerance: float | None) -> str:
+    """Допуск разбиения уместен только у STEP и только в 0.001…5 мм.
+
+    У меша сетка уже готова: молча проглоченный допуск человек принял бы за
+    сделанное (отказ называет причину), а крайнее число у STEP отсекается до
+    мешера OpenCASCADE, а не в нём.
+    """
+    if tolerance is None:
+        return ""
+    if source.suffix.lower() not in STEP_SUFFIXES:
+        return (f"tolerance — допуск разбиения STEP; у {source.suffix or 'файла без расширения'} "
+                f"сетка уже готовая, допуск не нужен")
+    if not (0.001 <= float(tolerance) <= 5.0):
+        return (f"tolerance {tolerance!r} мм вне 0.001…5: мельче — миллионы треугольников, "
+                f"крупнее — от формы ничего не остаётся")
+    return ""
+
+
 def _store_model(root: Path, chosen: str, *, source: Path | None, mesh, meta_extra: dict,
-                 repair_level: str, keep_largest: bool = True) -> dict:
+                 repair_level: str, keep_largest: bool = True,
+                 tolerance: float | None = None) -> dict:
     """Положить модель в `imported/<chosen>/` ТРАНЗАКЦИЕЙ: исходник, результат
     ремонта и журнал собираются рядом и подменяют прежнее, только когда готово
     целиком.
@@ -73,6 +122,12 @@ def _store_model(root: Path, chosen: str, *, source: Path | None, mesh, meta_ext
 
     source — файл, который кладётся как есть (`source.<ext>`); None — исходником
     служит `mesh` как прочитан, до ремонта (объект из файла многих объектов).
+
+    STEP: сетка — производное от точной модели и допуска разбиения (`tolerance`,
+    мм), поэтому допуск, единица файла и замечания чтения ложатся в `meta.json`
+    (`step`, `read`) — без них сетку не воспроизвести. Файл из каталога моделей
+    (`datum.catalog`) приносит с собой происхождение и лицензию — они ложатся в
+    `meta.json` как `origin`.
     """
     import json
     import shutil
@@ -89,7 +144,22 @@ def _store_model(root: Path, chosen: str, *, source: Path | None, mesh, meta_ext
         if source is not None:
             kept = staging / f"source{source.suffix.lower()}"
             shutil.copy2(source, kept)
-            mesh = load_mesh(kept)
+            if kept.suffix in STEP_SUFFIXES:
+                from datum.io.step import step_trimesh
+
+                mesh, read = step_trimesh(kept, **({} if tolerance is None
+                                                   else {"tolerance": float(tolerance)}))
+                meta_extra = {**meta_extra, "step": read.meta()}
+                if read.notes:
+                    meta_extra["read"] = list(meta_extra.get("read", [])) + [
+                        n for n in read.notes if n not in meta_extra.get("read", [])]
+            else:
+                mesh = load_mesh(kept)
+            from datum.catalog import origin_of
+
+            origin = origin_of(source)
+            if origin:
+                meta_extra = {**meta_extra, "origin": origin}
         else:
             mesh.export(staging / "source.stl")
         before = diagnose(mesh)
@@ -140,12 +210,17 @@ def _store_model(root: Path, chosen: str, *, source: Path | None, mesh, meta_ext
              "стол деталями одним шагом — import_to_bed."))
 async def import_model(
     project: Project,
-    path: Annotated[str, Arg(help="файл STL/3MF/OBJ/PLY")],
+    path: Annotated[str, Arg(help="файл STL/3MF/OBJ/PLY/STEP")],
     name: Annotated[str | None, Arg(help="имя в проекте; пусто — по имени файла")] = None,
     repair_level: Annotated[Literal["auto", "light", "remesh", "none"],
                             Arg(help="ремонт: auto, light, remesh или none")] = "auto",
+    tolerance: Annotated[float | None, Arg(help=_TOL_HELP)] = None,
 ) -> dict[str, Any]:
     """Исходник хранится отдельно и НЕ ТРОГАЕТСЯ.
+
+    STEP (покупная деталь, модель из каталога) разбивается на треугольники при
+    импорте; тела файла сливаются, а не отбрасываются: от разъёма с выводами
+    `keep_largest` оставил бы один корпус.
 
     Ремонт — это решение, а не факт. Через месяц надо уметь ответить, что
     именно сделали с чужой моделью, и сравнить с оригиналом; а журнал в
@@ -167,22 +242,35 @@ async def import_model(
         if repair_level not in ("auto", "light", "remesh", "none"):
             return _err(f"repair_level {repair_level!r}: допустимо auto, light, remesh "
                         f"или none")
+        why = _tolerance_problem(source, tolerance)
+        if why:
+            return _err(why)
 
         pr = open_project(project)
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        is_step = source.suffix.lower() in STEP_SUFFIXES
         stored = _store_model(pr.root, chosen, source=source, mesh=None,
                               meta_extra={"source": source.name, "digest": digest},
-                              repair_level=repair_level)
+                              repair_level=repair_level, keep_largest=not is_step,
+                              tolerance=tolerance)
         steps, before, after = stored["steps"], stored["before"], stored["after"]
+        meta = _read_meta(stored["folder"])
 
         lines = [f"{chosen}: {source.name} → imported/{chosen}/"]
+        lines += _step_lines(meta)
+        lines += [f"  {n}" for n in meta.get("read", [])]
         for st in steps:
             lines.append(f"  {st['op']:16} {st['note']}")
         lines.append(f"  в скрипте детали: imported({chosen!r})")
-        return {"name": chosen, "folder": str(stored["folder"]), "digest": digest,
-                "steps": steps, "before": before.as_dict(), "after": after.as_dict(),
-                "healthy": bool(after.healthy),
-                "report": "\n".join(lines)}
+        lines += _origin_lines(meta)
+        out = {"name": chosen, "folder": str(stored["folder"]), "digest": digest,
+               "steps": steps, "before": before.as_dict(), "after": after.as_dict(),
+               "healthy": bool(after.healthy),
+               "report": "\n".join(lines)}
+        for key in ("step", "origin"):
+            if meta.get(key):
+                out[key] = meta[key]
+        return out
 
     return _guard(run)
 
@@ -202,6 +290,7 @@ async def import_to_bed(
                                          "объектов 3MF — по их именам)")] = None,
     repair_level: Annotated[Literal["auto", "light", "remesh", "none"],
                             Arg(help="ремонт: auto, light, remesh или none")] = "auto",
+    tolerance: Annotated[float | None, Arg(help=_TOL_HELP)] = None,
 ) -> dict[str, Any]:
     """Прежде модель на стол шла тремя шагами (диагноз, импорт, «В деталь»), а
     из 3MF приходила ОДНА деталь: чтение склеивало объекты в одну сетку, а
@@ -231,6 +320,9 @@ async def import_to_bed(
         if repair_level not in ("auto", "light", "remesh", "none"):
             return _err(f"repair_level {repair_level!r}: допустимо auto, light, remesh "
                         f"или none")
+        why = _tolerance_problem(source, tolerance)
+        if why:
+            return _err(why)
         base = _model_name(name or source.stem)
         if not NAME_RE.match(base):
             return _err(f"из {source.name!r} не выходит годного имени; задайте name")
@@ -240,7 +332,8 @@ async def import_to_bed(
         # (CLI --in-process, тесты) кеш не обновил бы.
         clear_project_cache()
         pr = open_project(project)
-        objects, file_notes = load_objects(source)
+        objects, file_notes = load_objects(
+            source, **({} if tolerance is None else {"tolerance": float(tolerance)}))
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
         single = len(objects) == 1
 
@@ -299,7 +392,8 @@ async def import_to_bed(
                 # `_store_model` читает той же слайсерской дорогой (`load_mesh`).
                 result = _store_model(pr.root, chosen, source=source if single else None,
                                       mesh=None if single else loaded.mesh, meta_extra=extra,
-                                      repair_level=repair_level, keep_largest=False)
+                                      repair_level=repair_level, keep_largest=False,
+                                      tolerance=tolerance)
                 made_models.append(result["folder"])
                 stored.append(result)
 
@@ -325,6 +419,8 @@ async def import_to_bed(
                     made_parts.append(target)
                     f.write(text)
                 notes = list(loaded.notes)
+                meta = _read_meta(result["folder"])
+                notes += [ln.strip() for ln in _step_lines(meta) + _origin_lines(meta)]
                 # Перестройка по вокселям меняет форму — об этом громко, а не
                 # одним словом в списке шагов: человек сравнивает с оригиналом.
                 if any(st["op"] == "перестройка" for st in result["steps"]):

@@ -1,0 +1,33 @@
+# Корпус под плату на генераторе datum.std.enclosure. Плата здесь условная
+# (70×50, как у многих отладочных плат); у настоящей размеры берут из KiCad
+# (Board.from_kicad), а высоты компонентов — из паспортов: в KiCad их нет.
+
+# Плата
+PCB_W:      {value: 70.0, unit: mm, provenance: measured, ref: "чертёж платы: контур Edge.Cuts"}
+PCB_D:      {value: 50.0, unit: mm, provenance: measured, ref: "чертёж платы: контур Edge.Cuts"}
+PCB_T:      {value: 1.6, unit: mm, provenance: standard, ref: "стандартная толщина FR-4"}
+PCB_R:      {value: 3.0, unit: mm, provenance: measured, ref: "скругление углов платы"}
+HOLE_D:     {value: 3.2, unit: mm, provenance: standard, ref: "MountingHole_3.2mm_M3 из библиотеки KiCad"}
+HOLE_INSET: {value: 3.5, unit: mm, provenance: measured, ref: "центры отверстий от краёв платы"}
+USB_POS:    {value: 25.0, unit: mm, provenance: measured, ref: "центр гнезда USB-C вдоль левого края"}
+USB_OVERHANG: {value: 0.6, unit: mm, provenance: measured, ref: "гнездо выступает за край платы (посадочное место GCT USB4105)"}
+
+# Высоты компонентов — из паспортов (KiCad их не хранит)
+H_J1:  {value: 3.26, unit: mm, provenance: standard, ref: "гнездо USB Type-C по спецификации, сверить с паспортом"}
+H_U1:  {value: 2.0, unit: mm, provenance: assumed, range: [1.0, 2.5], measure_hint: "штангенциркулем над платой", reason: "QFN с радиатором: паспорт 1.0 + радиатор, замерить"}
+H_L1:  {value: 4.0, unit: mm, provenance: assumed, range: [3.0, 4.5], measure_hint: "по паспорту выбранного дросселя", reason: "дроссель 6×6, паспорт серии — до 4 мм"}
+H_C1:  {value: 1.0, unit: mm, provenance: assumed, range: [0.6, 1.3], measure_hint: "по паспорту конденсатора", reason: "керамика 0805 снизу, паспорт ≤ 1.0"}
+T_AIR_MAX: {value: 50, unit: °C, provenance: chosen, reason: "воздух внутри — для компонентов без θ (дроссель, керамика); U1 проверяется сам: воздух + P·θ против T_U1_MAX"}
+TH_U1: {value: 40, unit: °C/W, provenance: assumed, range: [25, 60], measure_hint: "термопара на корпус U1 и в воздух корпуса под нагрузкой: θ = (T_U1 − T_воздуха) / P", reason: "θJA у QFN 3×3 с площадкой по паспортам — 35…50 °C/Вт на плате JEDEC 4 слоя; на маленькой двухслойной хуже, с радиатором лучше — вилка шире паспорта"}
+T_U1_MAX: {value: 85, unit: °C, provenance: chosen, reason: "предел корпуса U1 — промышленный диапазон по паспорту; до Tj max 125 °C остаётся запас на ошибку θ"}
+W_U1:  {value: 0.5, unit: W, provenance: assumed, range: [0.2, 1.0], measure_hint: "ток потребления × напряжение под нагрузкой", reason: "рассеяние U1 при полной нагрузке, оценка"}
+
+# Корпус
+NOZZLE:    {value: 0.4, unit: mm, provenance: standard, ref: "сопло принтера"}
+WALL:      {provenance: derived, expr: "5 * NOZZLE", unit: mm}
+FLOOR:     {value: 2.0, unit: mm, provenance: chosen, reason: "дно: 10 слоёв по 0.2"}
+LID:       {value: 2.0, unit: mm, provenance: chosen, reason: "крышка: 10 слоёв по 0.2"}
+GAP:       {value: 5.0, unit: mm, provenance: chosen, reason: "край платы — стенка; меньше 4.5 угловые колонны винтов M2.5 задевают плату (Enclosure называет минимум)"}
+STANDOFF:  {value: 5.0, unit: mm, provenance: chosen, reason: "дно — низ платы: место под C1 и вставку M3 глубиной 6"}
+TOP_CLEAR: {value: 4.0, unit: mm, provenance: chosen, reason: "над самым высоким компонентом; меньше 3.5 — проём под вилку USB-C упрётся в шов крышки"}
+FIT:       {value: 0.2, unit: mm, provenance: chosen, reason: "посадка губки крышки, печать 0.4/0.2"}

@@ -1,0 +1,60 @@
+# Корпус Raspberry Pi 5 на генераторе datum.std.enclosure.
+# Чертёж: Raspberry Pi RP-008347-DS-1 «Raspberry Pi 5 mechanical drawing»
+# (pip.raspberrypi.com) — размеры «approximate, for reference»: сверить с платой.
+
+# Плата — чертёж
+PCB_T:       {value: 1.6, unit: mm, provenance: standard, ref: "толщина платы Pi, FR-4"}
+PCB_R:       {value: 3.0, unit: mm, provenance: measured, ref: "скругление углов платы Pi (чертёж Pi 4/5)"}
+HOLE_D:      {value: 2.7, unit: mm, provenance: measured, ref: "RP-008347-DS-1: ⌀2.7"}
+HOLE_INSET:  {value: 3.5, unit: mm, provenance: measured, ref: "RP-008347-DS-1: 3.5 от левого и нижнего краёв"}
+HOLE_PITCH_X: {value: 58.0, unit: mm, provenance: measured, ref: "RP-008347-DS-1: 58"}
+HOLE_PITCH_Y: {value: 49.0, unit: mm, provenance: measured, ref: "RP-008347-DS-1: 49"}
+
+# Разъёмы — центры по чертежу
+ETH_Y:   {value: 10.2, unit: mm, provenance: measured, ref: "RP-008347-DS-1: центр RJ45 от нижнего края"}
+USB1_Y:  {value: 29.1, unit: mm, provenance: measured, ref: "RP-008347-DS-1: центр нижнего стека USB-A"}
+USB2_Y:  {value: 47.0, unit: mm, provenance: measured, ref: "RP-008347-DS-1: центр верхнего стека USB-A"}
+USBC_X:  {value: 11.2, unit: mm, provenance: measured, ref: "RP-008347-DS-1: центр USB-C от левого края"}
+HDMI0_X: {value: 25.8, unit: mm, provenance: measured, ref: "RP-008347-DS-1: центр HDMI0"}
+HDMI1_X: {value: 39.2, unit: mm, provenance: measured, ref: "RP-008347-DS-1: центр HDMI1"}
+RIGHT_OVERHANG: {value: 3.0, unit: mm, provenance: measured, ref: "RP-008347-DS-1, вид сбоку: Ethernet и USB выступают за край на 3"}
+
+# Габариты разъёмов — паспорта типовых деталей, на чертеже их нет
+ETH_W:   {value: 15.9, unit: mm, provenance: assumed, range: [15.5, 16.2], measure_hint: "штангенциркулем по корпусу гнезда", reason: "RJ45 с трансформатором — 15.9 по паспортам серии"}
+ETH_H:   {value: 13.5, unit: mm, provenance: assumed, range: [13.0, 14.0], measure_hint: "над платой", reason: "чертёж Pi 4 даёт 13.5; гнездо у Pi 5 того же типа"}
+ETH_L:   {value: 21.0, unit: mm, provenance: assumed, range: [20.0, 22.0], measure_hint: "от лица гнезда вглубь платы", reason: "длина корпуса RJ45 с трансформатором"}
+USBA_W:  {value: 14.5, unit: mm, provenance: assumed, range: [13.1, 14.7], measure_hint: "по корпусу стека", reason: "сдвоенное гнездо USB-A по паспортам 13.1…14.7"}
+USBA_H:  {value: 16.0, unit: mm, provenance: assumed, range: [15.6, 16.2], measure_hint: "над платой", reason: "чертёж Pi 4 даёт 16; стек двух гнёзд"}
+USBA_L:  {value: 17.5, unit: mm, provenance: assumed, range: [17.0, 18.0], measure_hint: "от лица стека вглубь платы", reason: "длина корпуса сдвоенного USB-A"}
+H_USBC:  {value: 3.26, unit: mm, provenance: standard, ref: "гнездо USB Type-C по спецификации"}
+HDMI_W:  {value: 7.5, unit: mm, provenance: assumed, range: [7.2, 7.8], measure_hint: "по корпусу гнезда", reason: "гнездо micro-HDMI (Type D) — корпус 7.5 по паспортам"}
+HDMI_H:  {value: 3.5, unit: mm, provenance: assumed, range: [3.2, 3.6], measure_hint: "над платой", reason: "гнездо Type D, паспорта 3.2…3.6"}
+HDMI_L:  {value: 7.0, unit: mm, provenance: assumed, range: [6.0, 8.0], measure_hint: "вглубь платы", reason: "длина гнезда Type D"}
+HDMI_PLUG_W: {value: 10.5, unit: mm, provenance: assumed, range: [9.5, 12.0], measure_hint: "литой корпус своей вилки", reason: "литьё вилок micro-HDMI разное — мерить свою"}
+HDMI_PLUG_H: {value: 5.5, unit: mm, provenance: assumed, range: [4.5, 6.5], measure_hint: "литой корпус своей вилки", reason: "литьё вилок micro-HDMI разное — мерить свою"}
+HDMI_REACH:  {value: 5.0, unit: mm, provenance: assumed, range: [4.0, 6.0], measure_hint: "металл вилки до литья", reason: "длина сопряжения вилки Type D"}
+H_GPIO:  {value: 8.5, unit: mm, provenance: standard, ref: "гребёнка 2.54: колодка 2.5 + штыри 6"}
+H_SOC:   {value: 2.5, unit: mm, provenance: assumed, range: [1.5, 3.0], measure_hint: "над платой", reason: "BCM2712 с металлической крышкой"}
+SD_Y:    {value: 28.0, unit: mm, provenance: assumed, range: [26.0, 30.0], measure_hint: "центр слота от нижнего края", reason: "слот microSD в середине левого края, по фото платы"}
+H_SD:    {value: 1.6, unit: mm, provenance: assumed, range: [1.3, 2.0], measure_hint: "под платой", reason: "push-pull слот microSD"}
+
+# Тепло. Порог троттлинга — документация Raspberry Pi: 80…85 °C.
+W_SOC:   {value: 4.5, unit: W, provenance: assumed, range: [1.5, 5.5], measure_hint: "USB-тестер на питании под stress-ng минус простой", reason: "SoC под нагрузкой всех ядер; простой ~1.5"}
+TH_SOC:  {value: 8.0, unit: °C/W, provenance: assumed, range: [6.0, 10.0], measure_hint: "vcgencmd measure_temp и термопара в воздухе корпуса: θ = (T_SoC − T_воздуха) / P", reason: "SoC с наклеенным алюминиевым радиатором; без радиатора θ ≈ 13…16 — Pi 5 тогда троттлит и на открытом воздухе"}
+T_SOC_MAX: {value: 80, unit: °C, provenance: chosen, reason: "с 80 °C прошивка начинает сбрасывать частоту (документация Raspberry Pi)"}
+W_RP1:   {value: 0.8, unit: W, provenance: assumed, range: [0.4, 1.2], measure_hint: "по разнице питания с USB и без", reason: "контроллер ввода-вывода RP1"}
+W_REST:  {value: 1.0, unit: W, provenance: assumed, range: [0.5, 1.5], measure_hint: "питание платы минус SoC и RP1", reason: "память, PMIC, остальное"}
+T_AIR_MAX: {value: 55, unit: °C, provenance: chosen, reason: "воздух внутри: PLA размягчается от ~55 °C — выше нужен PETG/ASA"}
+FAN_FLOW:  {value: 5.0, unit: m3/h, provenance: assumed, range: [3.0, 6.0], measure_hint: "паспорт вентилятора: расход при нулевом напоре", reason: "вентилятор 30×30×7, 5 В, ~3 CFM; 0 — без вентилятора"}
+FAN_PRESSURE: {value: 30.0, unit: Pa, provenance: assumed, range: [20.0, 40.0], measure_hint: "паспорт вентилятора: напор при нулевом расходе", reason: "30-мм вентиляторы 5 В — 20…40 Па"}
+
+# Корпус
+NOZZLE:    {value: 0.4, unit: mm, provenance: standard, ref: "сопло принтера"}
+WALL:      {provenance: derived, expr: "5 * NOZZLE", unit: mm}
+FLOOR:     {value: 2.0, unit: mm, provenance: chosen, reason: "дно: 10 слоёв по 0.2"}
+LID:       {value: 2.0, unit: mm, provenance: chosen, reason: "крышка: 10 слоёв по 0.2"}
+GAP:       {value: 1.0, unit: mm, provenance: chosen, reason: "край платы — стенка: стенка 2 + зазор 1 = вылет USB/Ethernet 3, лицо разъёмов заподлицо с наружной гранью"}
+STANDOFF:  {value: 5.0, unit: mm, provenance: chosen, reason: "дно — низ платы: вставка M2.5 глубиной 5 и воздух под платой для входа через щели"}
+TOP_CLEAR: {value: 3.0, unit: mm, provenance: chosen, reason: "над стеком USB-A (самое высокое)"}
+PORT_CLEAR: {value: 0.4, unit: mm, provenance: chosen, reason: "проём на сторону: при 0.3 скруглённые углы проёма подходят к стеку USB-A ближе 0.25"}
+FIT:       {value: 0.2, unit: mm, provenance: chosen, reason: "посадка губки крышки, печать 0.4/0.2"}
