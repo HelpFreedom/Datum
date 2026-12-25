@@ -309,8 +309,14 @@ def tet_meshes(solid: Solid | None, edges: list[float], *, epsilon: float = DEFA
                    dst, repr(float(e)), repr(float(epsilon)), str(int(threads))]
             # stdout — в трубу, не в /dev/null: перила изолированной операции запрещают
             # открывать на запись что-либо вне проекта, и /dev/null тоже.
+            #
+            # close_fds=False и никакого cwd: на macOS сервер многопоточный (Apple
+            # Accelerate держит свои потоки), а fork многопоточного процесса роняет
+            # ребёнка до exec — SIGSEGV в cblas_* («crashed on child side of fork
+            # pre-exec»). Эти два условия переводят запуск на posix_spawn: адреса в
+            # cmd абсолютные, пакет берётся из venv, поэтому cwd ребёнку не нужен.
             return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    cwd=tmp), dst
+                                    close_fds=False), dst
 
         queue = list(tasks)
         running: list = []
