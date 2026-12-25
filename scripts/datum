@@ -12,7 +12,27 @@
 # Ошибку, которую из dmenu не увидеть, показывает уведомление.
 set -euo pipefail
 
-self=$(readlink -f "${BASH_SOURCE[0]}")
+# У BSD-readlink (macOS) нет -f, а `cd` + `pwd -P` разворачивает путь на обеих
+# системах. Симлинк ~/.local/bin/datum на скрипт тоже разворачивается: без этого
+# корень проекта считался бы от ~/.local/bin.
+resolve() {
+  local p=$1 t n=0
+  while [[ -L "$p" && $n -lt 40 ]]; do
+    t=$(readlink "$p")
+    [[ "$t" == /* ]] || t="$(dirname "$p")/$t"
+    p=$t
+    n=$((n+1))
+  done
+  if [[ -d "$p" ]]; then
+    ( cd "$p" && pwd -P )
+  else
+    local dir
+    dir=$( cd "$(dirname "$p")" && pwd -P ) || return 1
+    printf '%s/%s\n' "$dir" "$(basename "$p")"
+  fi
+}
+
+self=$(resolve "${BASH_SOURCE[0]}")
 root=$(cd "$(dirname "$self")/.." && pwd)
 python="$root/.venv/bin/python"
 electron="$root/node_modules/electron/dist/electron"
@@ -30,7 +50,7 @@ fail() {
 # Архив проекта — окно: распакует его оболочка той же операцией `unpack`.
 archive=""
 if [[ $# -gt 0 && -f "$1" && "${1,,}" == *.datum ]]; then
-  archive=$(readlink -f "$1")
+  archive=$(resolve "$1")
 fi
 
 # Первый аргумент — не каталог и не архив: это команда CLI (check, init, --help…).
@@ -43,7 +63,7 @@ project=()
 if [[ -n "$archive" ]]; then
   project=("$archive")
 elif [[ $# -gt 0 ]]; then
-  dir=$(readlink -f "$1")
+  dir=$(resolve "$1")
   [[ -f "$dir/datum.toml" ]] || fail "$dir — не проект Datum: нет datum.toml. Новый проект: datum init $dir"
   project=("$dir")
 fi
@@ -58,13 +78,13 @@ log="$state/window.log"
 # следующий запуск, и ещё один (идея из cadcraft). Окно, уже работающее,
 # пишет в переименованный файл — его вывод не теряется.
 LOG_MAX=$((4 * 1024 * 1024))
-if [[ -f "$log" ]] && (( $(stat -c %s "$log") > LOG_MAX )); then
+if [[ -f "$log" ]] && (( $(stat -f %z "$log" 2>/dev/null || stat -c %s "$log") > LOG_MAX )); then
   [[ -f "$state/window.1.log" ]] && mv -f "$state/window.1.log" "$state/window.2.log"
   mv -f "$log" "$state/window.1.log"
 fi
 { echo; echo "=== $(date '+%F %T') datum ${project[*]:-}"; } >>"$log"
 cd "$root"
-setsid -f "$electron" "$main" "${project[@]}" >>"$log" 2>&1 </dev/null
+nohup "$electron" "$main" "${project[@]}" >>"$log" 2>&1 </dev/null
 if [[ -t 1 ]]; then
   echo "Datum открывается${project:+: ${project[0]}}. Журнал окна: $log"
 fi

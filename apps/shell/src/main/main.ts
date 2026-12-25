@@ -464,7 +464,38 @@ async function createWindow(): Promise<void> {
     }, 500);
   });
 
-  win.once("ready-to-show", () => win?.show());
+  // macOS: приложение, запущенное из терминала (scripts/datum) или из dmenu,
+  // не становится активным само. Окно показывается, но клавиатура остаётся у
+  // прежнего приложения — нажатия в Datum не доходят, хотя клики работают.
+  // Поэтому фокус забираем явно, а не надеемся на оконный менеджер.
+  win.once("ready-to-show", () => {
+    win?.show();
+    if (process.platform === "darwin") {
+      // Без regular приложение, поднятое из фонового процесса, остаётся
+      // вспомогательным: окно видно, а клавиатуру оно не получает.
+      app.setActivationPolicy("regular");
+      app.dock?.show();
+      app.focus({ steal: true });
+      win?.focus();
+      win?.webContents.focus();
+    }
+  });
+
+  // Клавиши доходят до страницы только у активного окна. Строку ниже держим
+  // для разбора таких жалоб: раскомментируйте, если ввод снова пропадёт.
+  // win.webContents.on("before-input-event", (_e, input) => {
+  //   if (input.type === "keyDown") console.log(`  клавиша ${input.key} (${input.code})`);
+  // });
+
+  // Клик по значку в Dock или повторный запуск приложения — окно на передний план.
+  app.on("activate", () => {
+    if (!win || win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    if (process.platform === "darwin") app.focus({ steal: true });
+    win.focus();
+    win.webContents.focus();
+  });
 
   // Сценарий проверки. Одна точка входа вместо россыпи переменных окружения:
   // модуль ЗА пределами приложения получает окно и делает с ним что нужно —

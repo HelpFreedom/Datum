@@ -124,6 +124,9 @@ export function TerminalPanel({ visible }: { visible: boolean }) {
       fitRef.current = fit;
 
       term.onData((data) => agent.write(data));
+      // Страховка фокуса: без него нажатия уходят в окно, а не в терминал.
+      const grabFocus = () => term.focus();
+      host.addEventListener("pointerdown", grabFocus);
       const offData = agent.onData((chunk) => term.write(chunk));
       const offExit = agent.onExit((code) => {
         term.writeln(`\r\n\x1b[90m— агент завершился, код ${code} —\x1b[0m`);
@@ -146,6 +149,7 @@ export function TerminalPanel({ visible }: { visible: boolean }) {
 
       cleanupRef.current = () => {
         observer.disconnect();
+        host.removeEventListener("pointerdown", grabFocus);
         offData();
         offExit();
         term.dispose();
@@ -216,6 +220,15 @@ export function TerminalPanel({ visible }: { visible: boolean }) {
     return () => window.clearTimeout(id);
   }, [visible, ready, state]);
 
+  // Окно снова активно (Cmd+Tab, клик по нему) — фокус возвращаем терминалу:
+  // после переключения приложений браузерный документ фокус не восстанавливает.
+  useEffect(() => {
+    if (!visible || !ready || state !== "running") return;
+    const refocus = () => termRef.current?.focus();
+    window.addEventListener("focus", refocus);
+    return () => window.removeEventListener("focus", refocus);
+  }, [visible, ready, state]);
+
   const available = Boolean(agentBridge());
   const intro = (state === "idle" || state === "failed") && request === null;
 
@@ -248,9 +261,12 @@ export function TerminalPanel({ visible }: { visible: boolean }) {
           </button>
         </div>
       )}
+      {/* tabIndex нужен, чтобы узел мог держать фокус: без него xterm получает
+          нажатия только пока окно передаёт их первому попавшемуся узлу. */}
       <div
         ref={hostRef}
         className="terminal-host"
+        tabIndex={0}
         style={{ display: wantsTerminal && !intro ? "block" : "none" }}
         onMouseDown={() => termRef.current?.focus()}
       />
