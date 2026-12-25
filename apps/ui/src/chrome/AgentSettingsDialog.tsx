@@ -83,6 +83,7 @@ export function AgentSettingsDialog({ onClose }: { onClose: () => void }) {
           <select value={kind} disabled={!loaded || saving} onChange={(event) => setKind(event.target.value as AgentKind)}>
             <option value="claude">{AGENT_LABELS.claude}</option>
             <option value="codex">{AGENT_LABELS.codex}</option>
+            <option value="opencode">{AGENT_LABELS.opencode}</option>
           </select>
         </label>
         <label>

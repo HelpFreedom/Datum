@@ -12,8 +12,27 @@ import { Backlog } from "./backlog";
 import { agentArgs, pluginDir } from "./plugin";
 import { proxyEnvironment, type AgentKind, type AgentSettings } from "./agent-settings";
 
-export const AGENT_LABELS: Record<AgentKind, string> = { claude: "Claude Code", codex: "Codex" };
+export const AGENT_LABELS: Record<AgentKind, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  opencode: "OpenCode",
+};
 const MCP_ARGS = ["-m", "datum.cli", "mcp", "--stdio"];
+
+/** Где искать CLI, если путь не задан переменной окружения. */
+function agentPaths(kind: AgentKind): string[] {
+  const home = os.homedir();
+  return [
+    path.join(home, ".local", "bin", kind),
+    path.join(home, ".opencode", "bin", kind),
+    path.join(home, ".bun", "bin", kind),
+    ...(process.env.PATH ?? "").split(path.delimiter)
+      .filter((dir) => path.isAbsolute(dir)).map((dir) => path.join(dir, kind)),
+    `/opt/homebrew/bin/${kind}`,
+    `/usr/local/bin/${kind}`,
+    `/usr/bin/${kind}`,
+  ];
+}
 
 export interface AgentEndpoint {
   port: number;
@@ -36,14 +55,15 @@ function findAgent(kind: AgentKind, variable: string): string | undefined {
     const file = path.resolve(explicit);
     return canExecute(file) ? file : undefined;
   }
-  const candidates = [
-    path.join(os.homedir(), ".local", "bin", kind),
-    ...(process.env.PATH ?? "").split(path.delimiter)
-      .filter((dir) => path.isAbsolute(dir)).map((dir) => path.join(dir, kind)),
-    `/usr/local/bin/${kind}`,
-    `/usr/bin/${kind}`,
-  ];
-  return candidates.find(canExecute);
+  return agentPaths(kind).find(canExecute);
+}
+
+/** Что подготовить к запуску: аргументы CLI и добавочные переменные окружения. */
+export interface AgentLaunch {
+  ok: boolean;
+  args?: string[];
+  env?: Record<string, string>;
+  error?: string;
 }
 
 export type StartResult = { ok: true; kind: AgentKind; backlog?: string } | { ok: false; error: string };
@@ -73,7 +93,7 @@ export class Agent {
    * Рукопожатие с токеном лежит в файле 0600 внутри случайного каталога 0700.
    * MCP-клиенту передаётся путь. Codex получает конфиг только на этот запуск.
    */
-  private prepare(endpoint: AgentEndpoint, kind: AgentKind, command: string): ReturnType<typeof agentArgs> {
+  private prepare(endpoint: AgentEndpoint, kind: AgentKind, command: string): AgentLaunch {
     const base = process.env.XDG_RUNTIME_DIR || os.tmpdir();
     this.dir = fs.mkdtempSync(path.join(base, "datum-agent-"));
     const handshake = path.join(this.dir, "handshake.json");
@@ -86,6 +106,22 @@ export class Agent {
     if (kind === "codex") {
       // В каталоге проекта может лежать свой модуль datum. Берём пакет из .venv.
       return { ok: true, args: ["-I", "-m", "datum.tools.codex_adapter", "launch", command, handshake, pluginDir] };
+    }
+    if (kind === "opencode") {
+      // OpenCode берёт список MCP из своих конфигов и переменные путей запуска
+      // (OPENCODE_CONFIG / OPENCODE_CONFIG_CONTENT) в этой версии игнорирует —
+      // проверено на v2.4.5 через `opencode debug config`. Поэтому запись
+      // `datum` должна уже быть в личном конфиге человека, а одноразовый путь
+      // рукопожатия передаётся ей через окружение: сервер MCP (`python -m
+      // datum.cli mcp --stdio`) читает DATUM_HANDSHAKE при старте.
+      if (!opencodeHasDatum()) {
+        return {
+          ok: false,
+          error: "В конфиге OpenCode нет MCP-сервера datum. Добавьте его командой: " +
+            `opencode mcp add datum -- ${pythonExe} -m datum.cli mcp --stdio`,
+        };
+      }
+      return { ok: true, args: [], env: { DATUM_HANDSHAKE: handshake } };
     }
     const config = path.join(this.dir, "mcp.json");
     fs.writeFileSync(
@@ -124,7 +160,9 @@ export class Agent {
       return { ok: true, kind: this.provider, backlog: this.backlog.text() };
     }
     if (attachOnly) return { ok: false, error: "Сеанс агента завершился." };
-    const variable = kind === "claude" ? "DATUM_CLAUDE" : "DATUM_CODEX";
+    const variable = kind === "claude" ? "DATUM_CLAUDE"
+      : kind === "opencode" ? "DATUM_OPENCODE"
+      : "DATUM_CODEX";
     const command = findAgent(kind, variable);
     if (!command) {
       return {
@@ -162,16 +200,16 @@ export class Agent {
       const launch = this.prepare(endpoint, kind, command);
       if (!launch.ok) {
         this.cleanup();
-        return launch;
+        return { ok: false, error: launch.error ?? "Не удалось подготовить запуск агента." };
       }
-      pty = ptySpawn(kind === "codex" ? pythonExe : command, launch.args, {
+      pty = ptySpawn(kind === "codex" ? pythonExe : command, launch.args ?? [], {
         name: "xterm-256color",
         cols: Math.max(20, size.cols),
         rows: Math.max(5, size.rows),
         // cwd — каталог проекта, поэтому Read/Edit/Grep у агента естественно
         // попадают в parts/, params/ и NOTES.md.
         cwd: endpoint.project,
-        env,
+        env: { ...env, ...(launch.env ?? {}) },
       });
     } catch (e) {
       this.cleanup();
@@ -232,6 +270,22 @@ export class Agent {
   private cleanup(): void {
     removeSessionDir(this.dir);
     this.dir = null;
+  }
+}
+
+/**
+ * Есть ли в личном конфиге OpenCode запись `datum`. Проверяем именно личный
+ * конфиг: свой файл эта версия CLI не принимает, а подменять чужой нельзя.
+ */
+function opencodeHasDatum(): boolean {
+  const home = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
+  const file = path.join(home, "opencode", "opencode.json");
+  try {
+    const cfg = JSON.parse(fs.readFileSync(file, "utf8")) as { mcp?: unknown };
+    const mcp = cfg.mcp;
+    return Boolean(mcp && typeof mcp === "object" && "datum" in (mcp as object));
+  } catch {
+    return false;
   }
 }
 
