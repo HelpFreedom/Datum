@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-export type AgentKind = "claude" | "codex";
+export type AgentKind = "claude" | "codex" | "opencode";
 
 export interface AgentSettings {
   kind: AgentKind;
@@ -24,21 +24,26 @@ function settingsFile(env: NodeJS.ProcessEnv): string {
     "datum", "agent.json");
 }
 
+const AGENT_KINDS: AgentKind[] = ["claude", "codex", "opencode"];
+
 function checkedSettings(data: unknown): AgentSettings {
   if (!data || typeof data !== "object") throw new Error("Ожидались настройки агента.");
   const { kind, proxy } = data as Record<string, unknown>;
-  if (kind !== "claude" && kind !== "codex") throw new Error("Неизвестный агент.");
-  if (proxy === null) return { kind, proxy };
+  if (typeof kind !== "string" || !AGENT_KINDS.includes(kind as AgentKind)) {
+    throw new Error("Неизвестный агент.");
+  }
+  const agent = kind as AgentKind;
+  if (proxy === null) return { kind: agent, proxy: null };
   if (typeof proxy !== "string") throw new Error("Укажите адрес прокси.");
   const address = proxy.trim();
-  if (address === "") return { kind, proxy: "" };
+  if (address === "") return { kind: agent, proxy: "" };
   // Явный порт сохраняем и для стандартных 80/443, которые URL.port убирает.
   const match = /^https?:\/\/(?:\[[0-9a-f:.]+\]|[\w.-]+):(\d{1,5})\/?$/i.exec(address);
   if (!match || Number(match[1]) < 1 || Number(match[1]) > 65535 || !URL.canParse(address)) {
     throw new Error("Укажите HTTP(S)-адрес с портом, например http://127.0.0.1:10808.");
   }
   const url = new URL(address);
-  return { kind, proxy: `${url.protocol}//${url.hostname}:${Number(match[1])}` };
+  return { kind: agent, proxy: `${url.protocol}//${url.hostname}:${Number(match[1])}` };
 }
 
 export function loadAgentSettings(env: NodeJS.ProcessEnv = process.env): AgentSettings {
